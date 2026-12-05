@@ -1,0 +1,24 @@
+# Secrets & Local Credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Local Runtime Data & Databases (NEVER commit user data)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Build / Package / Cache Artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+deliverables/*.zip
+.DS_Store
+*.log

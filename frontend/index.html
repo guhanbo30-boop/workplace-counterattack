@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>职场反杀局 | Workplace Counterattack — AI 互动策略视觉小说</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- Global Transparent Runtime Indicator (AI Mode + Image Engine + Payment Environment) -->
+  <div class="env-ribbon" id="env-ribbon" title="实时运行环境透明标识">
+    <span id="ribbon-ai-pill" class="env-pill demo">🤖 加载中...</span>
+    <span id="ribbon-img-pill" class="env-pill demo">🎨 加载中...</span>
+    <span id="ribbon-pay-pill" class="env-pill mock">💳 加载中...</span>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container"></div>
+
+  <!-- Scene Transition Curtain -->
+  <div id="scene-curtain">
+    <div class="curtain-slash"></div>
+    <div class="curtain-label" id="curtain-label">ENTERING SCENE</div>
+    <div class="curtain-slash"></div>
+  </div>
+
+  <!-- Character Awakening Reveal Overlay (Skippable, Zero Faked AI Image Gen) -->
+  <div id="awakening-overlay" class="hidden">
+    <div class="awakening-card">
+      <div class="awakening-stage">
+        <img id="awaken-portrait" class="silhouette" src="/assets/characters/boss_zhou_confident.png" alt="角色苏醒立绘" />
+      </div>
+      <div class="awakening-info">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <span id="awaken-status" class="badge-premium">✨ 角色人格苏醒中...</span>
+            <button class="mini-btn" id="btn-skip-awakening">跳过演出 ⏭</button>
+          </div>
+          <h2 id="awaken-name" style="font-size:28px;font-weight:900;margin-bottom:4px">角色名称</h2>
+          <div id="awaken-role" style="font-size:13px;color:#7dd3fc;margin-bottom:14px">角色职位</div>
+          <div id="awaken-traits" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-bottom:14px"></div>
+          <div style="padding:12px 14px;border-radius:12px;background:rgba(245,158,11,0.12);border-left:3px solid #f59e0b;font-size:14px;line-height:1.6;color:#fef3c7" id="awaken-intro"></div>
+        </div>
+        <div id="awaken-actions" class="hidden" style="display:flex;gap:10px">
+          <button class="btn-primary" id="btn-awaken-chat" style="flex:1">💬 立即开始开放对话</button>
+          <button class="btn-secondary" id="btn-awaken-edit">✏️ 继续微调设定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       SCREEN 0 (PRIMARY HOME): CHARACTER-CENTERED HOMEPAGE
+       ==================================================================== -->
+  <section id="screen-home" class="screen active">
+    <div class="menu-bg-layer" style="background-image:url('/assets/backgrounds/bg_menu.jpg');position:fixed"></div>
+    <div class="menu-vignette" style="position:fixed"></div>
+    <canvas id="menu-particles" style="position:fixed"></canvas>
+
+    <div class="home-shell">
+      <header class="menu-header" style="padding:12px 0 8px">
+        <div class="brand-lockup">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <path d="M5 24L13 8L19 16L27 6" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M21 6H27V12" stroke="#fde68a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title-cn">职场反杀局</div>
+            <div class="brand-title-en">WORKPLACE COUNTERATTACK v2.0 · LIVING AI CHARACTERS</div>
+          </div>
+        </div>
+
+        <nav class="menu-nav">
+          <button class="nav-btn highlight" id="btn-open-creator-nav">✨ 创造你的专属对手</button>
+          <button class="nav-btn" id="btn-open-challenges-nav">🎯 经典挑战关卡</button>
+          <button class="nav-btn" id="btn-home-store">💳 商店 / Vibe Pay</button>
+          <button class="nav-btn" id="btn-home-stats">🏆 档案</button>
+          <button class="nav-btn" id="btn-home-settings">⚙️ 设置</button>
+          <button class="nav-btn" id="btn-home-mute" title="静音切换">🔊</button>
+        </nav>
+      </header>
+
+      <!-- Hero: Create Your Own AI Character -->
+      <div class="home-hero">
+        <div>
+          <div class="hero-eyebrow">✦ 活态 AI 人格 · 开放式对话 · 动态情绪与记忆</div>
+          <h1 class="hero-headline">创造你的专属对手</h1>
+          <p class="hero-subline">
+            今天，你想和谁展开一场对话博弈？用自然语言捏出独一无二的虚构职场角色——TA 拥有独立 8 维性格、实时情绪演变、长期对话记忆与动态配乐反应。
+          </p>
+
+          <div class="quick-create-bar">
+            <input
+              type="text"
+              id="hero-quick-desc"
+              placeholder="试着描述：戴细框眼镜、穿深灰西装的中年总监，外表温和但固执精明、总用画饼搪塞加薪..."
+            />
+            <button class="btn-primary" id="btn-hero-quick-go" style="white-space:nowrap">⚡ 立即解析唤醒</button>
+          </div>
+
+          <div class="hero-actions">
+            <button class="btn-start-game" id="btn-hero-create">
+              <span>✨ 创造你的专属对手</span>
+            </button>
+            <button class="nav-btn" id="btn-hero-challenge-mode" style="padding:13px 18px">🎯 进入经典挑战/教程模式</button>
+          </div>
+        </div>
+
+        <div class="hero-showcase">
+          <div class="hero-showcase-aura"></div>
+          <img id="home-showcase-img" src="/assets/characters/boss_zhou_confident.png" alt="活态角色展示" />
+          <div class="showcase-quote-pill">
+            <div id="home-showcase-name" style="font-size:14px;font-weight:900;color:#fde68a">周明轩 · 温润画饼总监</div>
+            <div id="home-showcase-quote" style="font-size:12.5px;color:#e2e8f0;margin-top:2px">“谈钱太伤感情，不如咱们聊聊你明年的大格局？”</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Continue Previous Conversation -->
+      <section class="home-section hidden" id="home-continue-section">
+        <div class="home-section-head">
+          <h2>💬 继续上次对话</h2>
+          <span class="home-section-sub">角色记得你们之前聊过的事实、分歧与关系进展</span>
+        </div>
+        <div class="continue-grid" id="home-continue-grid"></div>
+      </section>
+
+      <!-- My Characters Personal Collection -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <h2>🎭 我的角色收藏 (My Characters)</h2>
+          <span class="home-section-sub" id="my-chars-count">0 / 5 收藏位（默认仅本人私密可见）</span>
+        </div>
+        <div class="characters-grid" id="home-my-characters"></div>
+      </section>
+
+      <!-- Recommended Fictional Personalities -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <h2>🌟 推荐虚构性格模板（一键领养或二创）</h2>
+          <span class="home-section-sub">同一句话面对不同性格，将触发截然不同的情绪与关系走向</span>
+        </div>
+        <div class="rec-grid" id="home-recommended-grid"></div>
+      </section>
+
+      <!-- Optional Fixed Scenarios (Tutorial & Challenge Modes) -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <h2>🎯 可选经典挑战与教程关卡</h2>
+          <span class="home-section-sub">保留全部 4 大剧本、证据底牌与回合制挑战模式</span>
+        </div>
+        <div class="challenge-compact-grid" id="home-challenges-grid"></div>
+      </section>
+
+      <!-- Recent Highlights -->
+      <section class="home-section">
+        <div class="home-section-head">
+          <h2>✨ 近期高光动态</h2>
+        </div>
+        <div id="home-highlights-strip" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       SCREEN 0B: IMMERSIVE AI CHARACTER CREATOR
+       ==================================================================== -->
+  <section id="screen-creator" class="screen">
+    <div class="creator-shell">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:12px">
+          <button class="nav-btn" id="btn-creator-back">← 返回首页</button>
+          <h1 id="creator-title" style="font-size:24px;font-weight:900">✨ 创造你的专属 AI 对手</h1>
+        </div>
+        <span style="font-size:12px;color:#a7f3d0">🔒 外观与性格完全独立编辑 · 默认私密 · 仅限虚构情景演练</span>
+      </div>
+
+      <div class="creator-layout">
+        <!-- Left Sticky Live Portrait & 8-Expression Preview -->
+        <div class="creator-preview-card">
+          <div class="creator-stage" id="creator-stage" style="background-image:url('/assets/backgrounds/bg_office.jpg')">
+            <img id="creator-preview-img" src="/assets/characters/boss_zhou_confident.png" alt="角色预览" />
+          </div>
+          <div style="padding:10px 14px;border-bottom:1px solid rgba(255,255,255,0.1);display:flex;justify-content:space-between;align-items:center">
+            <strong id="creator-preview-caption" style="font-size:14px">沉稳精明·周总</strong>
+            <span style="font-size:11px;color:#94a3b8">点击试看 8 态表情</span>
+          </div>
+          <div class="expr-strip" id="creator-expr-strip"></div>
+          <div id="creator-image-status-note" style="padding:10px 14px;font-size:11.5px;color:#fde68a;background:rgba(245,158,11,0.08);line-height:1.5"></div>
+        </div>
+
+        <!-- Right Creator Form -->
+        <form class="creator-panel" id="creator-form">
+          <!-- Step 1: Natural Language Description -->
+          <div style="padding:14px;border-radius:14px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.32)">
+            <label class="field-label" for="cr-description" style="color:#7dd3fc">第一步：用自然语言描述你想创造的虚构角色（支持中英文）</label>
+            <textarea class="field-textarea" id="cr-description" rows="2" placeholder="例如：戴精致眼镜、梳整齐黑发、穿深色西装的中年经理。外表冷静友善，但性格固执精明，员工一提加薪就不断找借口推托。"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px">
+              <span style="font-size:11.5px;color:#94a3b8">系统严格分离外貌描述与性格描述，绝不以外貌推断性格</span>
+              <button type="button" class="btn-primary" id="btn-parse-concept" style="padding:7px 14px;font-size:12.5px">🧠 从自然语言解析设定</button>
+            </div>
+          </div>
+
+          <!-- Step 2: Identity & Background -->
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="cr-nickname">虚构角色昵称 *</label>
+              <input class="field-input" id="cr-nickname" maxlength="28" required />
+            </div>
+            <div>
+              <label class="field-label" for="cr-role">职业身份 *</label>
+              <input class="field-input" id="cr-role" maxlength="32" required />
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="cr-background">虚构背景故事</label>
+            <textarea class="field-textarea" id="cr-background" rows="2"></textarea>
+          </div>
+
+          <!-- Step 3: Appearance (Strictly Decoupled) -->
+          <div style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)">
+            <h3 style="font-size:15px;font-weight:900;margin-bottom:10px;color:#fde68a">🎨 外观定制（独立于性格）</h3>
+            <div class="form-row-2">
+              <div>
+                <label class="field-label" for="cr-template">原创立绘原型（6套高清动漫形象）</label>
+                <select class="field-select" id="cr-template">
+                  <option value="boss_zhou">精英高管 · 周明轩（8/8 原画表情）</option>
+                  <option value="mentor_su">知性总监 · 苏婉晴（全新原创）</option>
+                  <option value="founder_kai">极客创始人 · 陆凯（全新原创）</option>
+                  <option value="manager_chen">冷峻主管 · 陈美琳</option>
+                  <option value="candidate_lin">潮流候选人 · 林浩然</option>
+                  <option value="client_gu">霸总甲方 · 顾霆锋</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="cr-bg-atmos">场景氛围背景</label>
+                <select class="field-select" id="cr-bg-atmos">
+                  <option value="office">落日高管办公室</option>
+                  <option value="interview">明亮玻璃面试间</option>
+                  <option value="workspace">暴雨夜项目作战室</option>
+                  <option value="meeting">奢华顶层会议室</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row-2" style="margin-top:8px">
+              <div><label class="field-label" for="cr-hairstyle">发型</label><input class="field-input" id="cr-hairstyle" /></div>
+              <div><label class="field-label" for="cr-hair-color">发色</label><input class="field-input" id="cr-hair-color" /></div>
+            </div>
+            <div class="form-row-2" style="margin-top:8px">
+              <div><label class="field-label" for="cr-clothing">服装穿搭</label><input class="field-input" id="cr-clothing" /></div>
+              <div><label class="field-label" for="cr-accessories">配饰细节</label><input class="field-input" id="cr-accessories" /></div>
+            </div>
+            <div class="form-row-2" style="margin-top:8px">
+              <div><label class="field-label" for="cr-age">年龄外观</label><input class="field-input" id="cr-age" /></div>
+              <div>
+                <label class="field-label" for="cr-art-style">画风设定</label>
+                <select class="field-select" id="cr-art-style">
+                  <option value="现代商业日系视觉小说风">现代商业日系视觉小说风</option>
+                  <option value="电影级都市赛璐璐动画风">电影级都市赛璐璐动画风</option>
+                  <option value="轻奢职场立绘插画风">轻奢职场立绘插画风</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row-2" style="margin-top:8px">
+              <div>
+                <label class="field-label" for="cr-default-expr">初始登场表情</label>
+                <select class="field-select" id="cr-default-expr">
+                  <option value="neutral">平静观望 (Neutral)</option>
+                  <option value="confident">自信掌控 (Confident)</option>
+                  <option value="amused">兴味轻笑 (Amused)</option>
+                  <option value="annoyed">警惕不悦 (Annoyed)</option>
+                </select>
+              </div>
+              <div id="cr-live-portrait-wrap" class="hidden" style="display:flex;align-items:end;padding-bottom:6px">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#6ee7b7;cursor:pointer">
+                  <input type="checkbox" id="cr-use-live-portrait" />
+                  <span>消耗 1 次额度调用 Qwen-Image / 通义万相实时生图</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 4: 8-Axis Personality Matrix -->
+          <div style="padding-top:8px;border-top:1px solid rgba(255,255,255,0.1)">
+            <h3 style="font-size:15px;font-weight:900;margin-bottom:10px;color:#7dd3fc">🧠 8 维独立人格与行为特征（真实驱动每次回复）</h3>
+            <div class="slider-grid" id="creator-sliders-grid"></div>
+            <div class="form-row-2" style="margin-top:10px">
+              <div>
+                <label class="field-label" for="cr-anim-personality">动态演出性格节奏</label>
+                <select class="field-select" id="cr-anim-personality">
+                  <option value="deliberate_exec">沉稳高管节奏（舒缓克制）</option>
+                  <option value="impatient_manager">锋利急躁节奏（凌厉紧绷）</option>
+                  <option value="restless_candidate">灵动不安节奏（微动频繁）</option>
+                  <option value="sarcastic_wit">慵懒毒舌节奏（戏谑偏头）</option>
+                  <option value="warm_mentor">温润知性节奏（亲和舒展）</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="cr-init-rel">与玩家的初始关系</label>
+                <input class="field-input" id="cr-init-rel" />
+              </div>
+            </div>
+            <div class="form-row-2" style="margin-top:8px">
+              <div><label class="field-label" for="cr-habits">沟通习惯</label><input class="field-input" id="cr-habits" /></div>
+              <div><label class="field-label" for="cr-tendencies">情绪演变倾向</label><input class="field-input" id="cr-tendencies" /></div>
+            </div>
+            <div style="margin-top:8px">
+              <label class="field-label" for="cr-phrases">标志性口头禅（每行一句）</label>
+              <textarea class="field-textarea" id="cr-phrases" rows="2"></textarea>
+            </div>
+            <div style="margin-top:8px">
+              <label class="field-label" for="cr-intro">个性化开场自我介绍</label>
+              <textarea class="field-textarea" id="cr-intro" rows="2"></textarea>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px">
+            <button type="submit" class="btn-primary" id="btn-creator-submit" style="padding:12px 26px;font-size:15px">🌟 唤醒并保存角色</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       SCREEN 0C: LIVING OPEN-ENDED CONVERSATION STAGE
+       ==================================================================== -->
+  <section id="screen-chat" class="screen">
+    <div class="battle-camera" id="chat-camera">
+      <div class="battle-bg" id="chat-bg"></div>
+      <div class="chat-lighting-layer light-neutral" id="chat-lighting-layer"></div>
+      <div class="battle-ambient-grad"></div>
+
+      <div class="character-stage" style="padding-bottom:220px">
+        <div class="char-anchor anim-deliberate_exec" id="chat-char-anchor">
+          <div class="emotion-badge-chip" id="chat-emotion-chip">😐 平静观望</div>
+          <img id="chat-char-img" class="posture-steady" src="/assets/characters/boss_zhou_neutral.png" alt="活态角色立绘" />
+          <div class="blink-shimmer"></div>
+          <svg class="emotion-fx-layer" id="chat-emotion-fx" viewBox="0 0 120 120"></svg>
+        </div>
+      </div>
+    </div>
+
+    <header class="chat-top-bar">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button class="nav-btn" id="btn-chat-back" style="padding:7px 12px">← 首页</button>
+        <div class="hud-round-pill">
+          <div>
+            <div id="chat-char-title" style="font-weight:900;font-size:14px">角色名</div>
+            <div id="chat-char-role-sub" style="font-size:11px;color:#94a3b8">职位</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rel-card-hud">
+        <span class="rel-aura-dot" id="chat-rel-dot"></span>
+        <div>
+          <div id="chat-rel-status" style="font-size:13px;font-weight:800;color:#fff">保持职业试探</div>
+          <div style="font-size:11px;color:#94a3b8;display:flex;gap:10px">
+            <span id="chat-turn-count">自由对话 · 第 0 轮</span>
+            <span id="chat-audio-mood-chip" style="color:#fde68a">🎵 动态配乐</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="nav-btn" id="btn-chat-memory" style="padding:7px 12px">🧠 记忆与关系</button>
+        <button class="nav-btn highlight" id="btn-chat-share" style="padding:7px 12px">📸 分享卡片/漫画</button>
+        <button class="nav-btn" id="btn-chat-history" style="padding:7px 12px">📜 记录</button>
+        <button class="nav-btn" id="btn-chat-settings" style="padding:7px 12px">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Relationship & Persistent Memory Visual Drawer -->
+    <aside class="memory-drawer hidden" id="chat-memory-drawer">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:14px">🧠 关系状态与长期记忆</strong>
+        <button class="mini-btn" onclick="document.getElementById('chat-memory-drawer').classList.add('hidden')">收起</button>
+      </div>
+      <div id="mem-rel-bars"></div>
+      <div>
+        <div style="font-size:11.5px;font-weight:800;color:#fda4af;margin-bottom:4px">未解分歧</div>
+        <div id="mem-disagreements" style="display:flex;flex-wrap:wrap;gap:5px"></div>
+      </div>
+      <div>
+        <div style="font-size:11.5px;font-weight:800;color:#fde68a;margin-bottom:4px">TA 记住的对话事实</div>
+        <div id="mem-facts-list" style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow-y:auto"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid rgba(255,255,255,0.1)">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="mem-toggle-chk" checked />
+          <span>持久记忆开关</span>
+        </label>
+        <button class="mini-btn danger" id="btn-clear-memory">清空记忆</button>
+      </div>
+    </aside>
+
+    <!-- Open-Ended VN Dialogue & Free Input Console -->
+    <div class="battle-console">
+      <div class="vn-dialogue-panel" id="chat-dialogue-panel" title="点击加速打字机">
+        <div class="vn-nameplate-row">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="vn-speaker-tag"><span id="chat-speaker-name">对手</span></div>
+            <span class="vn-tactic-chip" id="chat-reaction-caption" style="background:rgba(56,189,248,0.18);border-color:rgba(56,189,248,0.45);color:#bae6fd">自由对话中</span>
+          </div>
+          <span style="font-size:11px;color:#94a3b8">无回合限制 · 每一句话都会影响 TA 的情绪与记忆</span>
+        </div>
+        <div class="vn-text" id="chat-dialogue-text">正在建立对话……</div>
+      </div>
+
+      <div class="command-main">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div class="quick-prompts-row">
+            <span style="font-size:11px;color:#94a3b8">自由切入参考：</span>
+            <button type="button" class="quick-chip" data-chat-nudge="我先理解您站在公司全局的压力，但过去一年我的核心产出增长了38%，我们能不能商量一个双赢的实质调薪方案？">🤝 共情+数据协商</button>
+            <button type="button" class="quick-chip" data-chat-nudge="你总是拿大环境和明年画饼敷衍人，这太不公平也完全不合理！">🔥 正面尖锐质疑</button>
+            <button type="button" class="quick-chip" data-chat-nudge="哈哈，您画的饼我都快消化不良了——咱们聊点实在的，今天能不能先确定一个小目标？">⚡ 幽默破冰试探</button>
+          </div>
+        </div>
+        <form id="chat-form" style="display:flex;flex-direction:column;gap:7px">
+          <div class="evidence-attach-row">
+            <input
+              type="text"
+              id="chat-evidence-input"
+              class="field-input"
+              style="padding:7px 11px;font-size:12.5px"
+              maxlength="160"
+              placeholder="📎 可选：附上你想出示的事实/证据依据（例如：去年11月亲笔承诺邮件 / Q4业绩增长38%报表）触发惊讶与特写反应"
+            />
+          </div>
+          <div class="input-row">
+            <input
+              type="text"
+              id="chat-input"
+              maxlength="500"
+              autocomplete="off"
+              placeholder="自由输入你想对 TA 说的话——批评、共情、抛证据、开玩笑或立底线，观察 TA 的真实反应..."
+            />
+            <button type="submit" class="btn-send-turn" id="btn-chat-send">发送对话 ↵</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       SCREEN 1: OPTIONAL CHALLENGE & TUTORIAL SCENARIOS (PRESERVED v1.0!)
+       ==================================================================== -->
+  <section id="screen-menu" class="screen">
+    <div class="menu-bg-layer" id="menu-bg-layer" style="background-image:url('/assets/backgrounds/bg_menu.jpg')"></div>
+    <div class="menu-vignette"></div>
+
+    <header class="menu-header">
+      <div class="brand-lockup">
+        <button class="nav-btn" id="btn-menu-to-home" style="padding:8px 13px">← 返回 AI 角色首页</button>
+        <div>
+          <div class="brand-title-cn" style="font-size:24px">经典挑战与教程关卡</div>
+          <div class="brand-title-en">CHALLENGE &amp; TUTORIAL SCENARIOS</div>
+        </div>
+      </div>
+
+      <nav class="menu-nav">
+        <button class="nav-btn highlight" id="btn-open-store">💳 剧本商店 / Vibe Pay</button>
+        <button class="nav-btn" id="btn-open-studio">🎭 自定义对手工坊</button>
+        <button class="nav-btn" id="btn-open-stats">🏆 战绩档案</button>
+        <button class="nav-btn" id="btn-open-settings">⚙️ 设置与账号</button>
+        <button class="nav-btn" id="btn-quick-mute" title="静音切换">🔊</button>
+      </nav>
+    </header>
+
+    <main class="menu-stage">
+      <div class="menu-left">
+        <div>
+          <div id="challenge-banner" class="challenge-banner hidden">
+            <span id="challenge-banner-text">好友发来职场反杀挑战书！</span>
+            <button class="btn-secondary" id="btn-dismiss-challenge" style="padding:4px 10px;font-size:12px">知道了</button>
+          </div>
+
+          <div class="scenario-spotlight-info">
+            <div class="scenario-code-row">
+              <span class="scenario-code" id="spot-code">SCENARIO A</span>
+              <span id="spot-access-badge" class="badge-free">免费游玩</span>
+              <span id="spot-diff-stars" style="color:#fbbf24;font-size:12px;font-weight:800">★★☆☆☆</span>
+            </div>
+            <h1 class="spotlight-title" id="spot-title">加薪拉锯战</h1>
+            <div class="spotlight-en" id="spot-en">THE SALARY NEGOTIATION BATTLE</div>
+            <p class="spotlight-tagline" id="spot-tagline">拆穿“明年给你画的大饼”，把口头期许变成实打实的涨薪数字。</p>
+            <div class="persona-tags" id="spot-tags"></div>
+
+            <div class="menu-cta-row">
+              <button class="btn-start-game" id="btn-start-battle">
+                <span id="btn-start-label">⚡ 开始反杀对决</span>
+              </button>
+              <div class="diff-selector" role="group" aria-label="难度选择">
+                <button class="diff-pill active" data-diff="normal">标准</button>
+                <button class="diff-pill" data-diff="hard">高压</button>
+                <button class="diff-pill" data-diff="nightmare">噩梦</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scenario-deck-wrap">
+          <div class="deck-label">
+            <span>选择交锋剧本（悬停预览角色反应与专属氛围）</span>
+            <span id="menu-player-greeting">欢迎，职场挑战者</span>
+          </div>
+          <div class="scenario-deck" id="scenario-deck"></div>
+          <div id="custom-deck-row" class="hidden" style="margin-top:6px">
+            <div class="deck-label" style="margin-bottom:5px">
+              <span>🔒 我的私密自定义虚构对手</span>
+            </div>
+            <div class="scenario-deck" id="custom-scenario-deck"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="menu-right">
+        <div class="menu-char-aura" id="menu-char-aura"></div>
+        <img id="menu-char-sprite" src="/assets/characters/boss_zhou_confident.png" alt="角色立绘预览" />
+        <div class="menu-char-nameplate" id="menu-char-nameplate">
+          <div class="opp-nick" id="preview-opp-nick">画饼大师 · 周总</div>
+          <div class="opp-role" id="preview-opp-role">产品研发部高级总监</div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ====================================================================
+       SCREEN 2: INTERACTIVE VISUAL NOVEL BATTLE STAGE
+       ==================================================================== -->
+  <section id="screen-battle" class="screen">
+    <div class="battle-camera" id="battle-camera">
+      <div class="battle-bg" id="battle-bg"></div>
+      <div class="battle-ambient-grad"></div>
+
+      <!-- Living Character Layer -->
+      <div class="character-stage">
+        <div class="char-anchor" id="char-anchor">
+          <div class="emotion-badge-chip" id="emotion-badge-chip">😏 自信满满</div>
+          <img id="battle-char-img" src="/assets/characters/boss_zhou_confident.png" alt="对手立绘" />
+          <svg class="emotion-fx-layer" id="emotion-fx-svg" viewBox="0 0 120 120"></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Tactical HUD -->
+    <header class="battle-hud">
+      <div class="hud-left">
+        <button class="nav-btn" id="btn-back-menu" style="padding:7px 12px">← 返回</button>
+        <div class="hud-round-pill">
+          <span id="hud-scenario-title" style="font-weight:800;font-size:13px">加薪拉锯战</span>
+          <span class="hud-round-num" id="hud-round-num">R1 / 8</span>
+        </div>
+      </div>
+
+      <div class="hud-meters">
+        <div class="meter-box" id="meter-box-breakdown">
+          <div class="meter-header">
+            <span>💥 对手破防度</span>
+            <span id="val-breakdown" style="color:#fda4af">0%</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill breakdown" id="bar-breakdown" style="width:0%"></div></div>
+        </div>
+
+        <div class="meter-box" id="meter-box-stress">
+          <div class="meter-header">
+            <span>💓 我方压力值</span>
+            <span id="val-stress" style="color:#7dd3fc">15%</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill stress" id="bar-stress" style="width:15%"></div></div>
+        </div>
+
+        <div class="meter-box" id="meter-box-objective">
+          <div class="meter-header">
+            <span id="label-objective">🎯 争取涨薪幅度</span>
+            <span id="val-objective" style="color:#6ee7b7">0% / 15%</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill objective" id="bar-objective" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <span class="combo-badge hidden" id="hud-combo">🔥 连击 ×2</span>
+        <button class="nav-btn" id="btn-open-history" style="padding:7px 12px">📜 记录</button>
+        <button class="nav-btn" id="btn-battle-settings" style="padding:7px 12px">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Bottom Interactive VN Dialogue & Command Console -->
+    <div class="battle-console">
+      <div class="vn-dialogue-panel" id="vn-dialogue-panel" title="点击加速/跳过打字机">
+        <div class="vn-nameplate-row">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="vn-speaker-tag"><span id="vn-speaker-name">周明轩</span></div>
+            <span class="vn-tactic-chip" id="vn-opp-tactic">开场施压</span>
+          </div>
+          <span style="font-size:11px;color:#94a3b8" id="vn-skip-hint">点击对话栏可快进</span>
+        </div>
+        <div class="vn-text" id="vn-dialogue-text">正在进入谈判现场……</div>
+        <div class="vn-feedback-bar hidden" id="vn-feedback-bar">
+          <span id="vn-feedback-text">💡 战术复盘：</span>
+          <span id="vn-quality-badge" style="font-weight:900;color:#fde68a;white-space:nowrap"></span>
+        </div>
+      </div>
+
+      <!-- Optional High-EQ Tactical Suggestions Drawer -->
+      <div class="high-eq-drawer hidden" id="high-eq-drawer"></div>
+
+      <div class="tactical-dock">
+        <div class="command-main">
+          <div class="strategy-wheel-row">
+            <div class="strategy-pills" id="strategy-pills" role="radiogroup" aria-label="策略罗盘"></div>
+            <button class="btn-high-eq" id="btn-use-high-eq">💡 高情商锦囊 (<span id="high-eq-count">1</span>)</button>
+          </div>
+          <div class="quick-prompts-row" id="quick-prompts-row"></div>
+          <form class="input-row" id="battle-form">
+            <input
+              type="text"
+              id="battle-input"
+              maxlength="400"
+              autocomplete="off"
+              placeholder="输入你的职场反击回应（结合上方策略罗盘与右侧证据底牌，打出破防暴击！）"
+            />
+            <button type="submit" class="btn-send-turn" id="btn-send-turn">反击发言 ↵</button>
+          </form>
+        </div>
+
+        <aside class="evidence-panel">
+          <div class="evidence-header">
+            <span>🃏 底牌证据卡</span>
+            <span id="armed-evidence-label" style="color:#94a3b8;font-size:11px">点击亮牌</span>
+          </div>
+          <div class="evidence-grid" id="evidence-grid"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       SCREEN 3: VICTORY / DEFEAT RESULT & SOCIAL SHARING STUDIO
+       ==================================================================== -->
+  <section id="screen-result" class="screen">
+    <div class="result-layout">
+      <div class="result-summary-card">
+        <div class="rank-hero">
+          <div class="rank-medal" id="res-rank-medal">S</div>
+          <div>
+            <div id="res-outcome-badge" class="badge-free" style="display:inline-block;margin-bottom:6px">反杀胜利</div>
+            <h2 id="res-scenario-title" style="font-size:24px;font-weight:900">加薪拉锯战</h2>
+            <p id="res-opp-name" style="font-size:13px;color:#94a3b8">对手：周明轩</p>
+          </div>
+        </div>
+
+        <div class="result-stats-grid" id="res-stats-grid"></div>
+
+        <div style="padding:12px 14px;border-radius:12px;background:rgba(56,189,248,0.1);border-left:3px solid #38bdf8;margin-bottom:14px">
+          <div style="font-size:11.5px;font-weight:800;color:#7dd3fc;margin-bottom:4px">AI 战局总评</div>
+          <p id="res-commentary" style="font-size:13.5px;line-height:1.6;color:#e2e8f0"></p>
+        </div>
+
+        <div id="res-achievements" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px"></div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn-primary" id="btn-replay-scenario" style="flex:1">🔁 再战一局</button>
+          <button class="btn-secondary" id="btn-result-menu" style="flex:1">🏠 返回主菜单</button>
+        </div>
+      </div>
+
+      <div class="share-studio-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div>
+            <h3 style="font-size:18px;font-weight:900">📸 战绩分享工坊（本地 Canvas 高清生成）</h3>
+            <p style="font-size:12px;color:#94a3b8">所有分享内容需您主动导出，绝不自动公开私密对话</p>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#fde68a;cursor:pointer">
+            <input type="checkbox" id="share-redact-toggle" />
+            <span>隐私脱敏（隐藏自定义昵称/敏感号）</span>
+          </label>
+        </div>
+
+        <div class="share-tabs">
+          <button class="share-tab active" data-share-mode="poster">🏆 战报海报</button>
+          <button class="share-tab" data-share-mode="quote">💬 金句卡片</button>
+          <button class="share-tab" data-share-mode="comic">🎬 高能四格漫画</button>
+          <button class="share-tab" data-share-mode="long">📜 精选对话长图</button>
+        </div>
+
+        <!-- Mode-specific sub-controls -->
+        <div id="share-subcontrols" style="margin-bottom:10px"></div>
+
+        <div class="share-canvas-wrap">
+          <canvas id="share-preview-canvas"></canvas>
+        </div>
+
+        <div class="share-controls">
+          <button class="btn-primary" id="btn-download-png">⬇️ 下载高清 PNG</button>
+          <button class="btn-secondary" id="btn-copy-share-text">📋 复制战绩文案</button>
+          <button class="btn-secondary" id="btn-copy-challenge-link">🔗 复制挑战链接</button>
+          <button class="btn-secondary" id="btn-native-share">📤 系统原生分享</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       MODAL: STORE & ALIPAY VIBE PAY CHECKOUT
+       ==================================================================== -->
+  <div class="modal-backdrop" id="modal-store">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h2>💳 职场反杀局商店 · Alipay Vibe Pay 支付验证中心</h2>
+        <button class="btn-close-modal" data-close-modal="modal-store">×</button>
+      </div>
+
+      <div id="store-env-notice" style="padding:10px 14px;border-radius:12px;background:rgba(168,85,247,0.14);border:1px solid rgba(168,85,247,0.45);font-size:12.5px;color:#f3e8ff;line-height:1.55">
+        正在读取支付环境状态……
+      </div>
+      <div style="margin-top:8px;font-size:11.5px;color:#94a3b8">
+        透明商业化承诺：以下价格为试行定价（上线真实销售前需项目负责人批准）；零诱导挫败机制、零隐藏扣费、所有权益均由服务端验签后原子发放。
+      </div>
+
+      <div class="store-grid" id="store-products-grid"></div>
+
+      <!-- Active Order Checkout Drawer -->
+      <div id="checkout-drawer" class="hidden" style="margin-top:18px;padding:16px;border-radius:16px;background:rgba(15,23,42,0.95);border:1px solid rgba(245,158,11,0.5)">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <span class="env-pill mock" id="checkout-env-tag">LOCAL MOCK</span>
+            <strong id="checkout-title" style="margin-left:8px;font-size:16px">订单收银台</strong>
+          </div>
+          <span id="checkout-order-no" style="font-family:var(--font-mono);font-size:12px;color:#94a3b8"></span>
+        </div>
+        <p id="checkout-desc" style="font-size:13px;color:#cbd5e1;margin-bottom:12px"></p>
+
+        <div id="mock-cashier-controls" style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn-primary" id="btn-mock-pay-ok">✅ 模拟支付成功（验签发权益）</button>
+          <button class="btn-secondary" id="btn-mock-pay-fail">❌ 模拟支付失败</button>
+          <button class="btn-secondary" id="btn-mock-pay-cancel">🚫 模拟用户取消</button>
+          <button class="btn-secondary" id="btn-mock-tamper-amt">🛡️ 安全测试：篡改金额(¥0.01)</button>
+          <button class="btn-secondary" id="btn-mock-tamper-sig">🛡️ 安全测试：伪造签名</button>
+          <button class="btn-secondary hidden" id="btn-mock-replay-dup">🔁 安全测试：重放重复回调</button>
+        </div>
+
+        <div id="live-cashier-controls" class="hidden" style="margin-top:8px">
+          <a id="live-checkout-link" href="#" target="_blank" rel="noopener" class="btn-primary" style="display:inline-block;text-decoration:none">前往支付宝收银台</a>
+        </div>
+
+        <pre id="checkout-audit-log" style="margin-top:12px;padding:10px;border-radius:10px;background:#06080f;border:1px solid rgba(255,255,255,0.1);font-size:11.5px;color:#7dd3fc;overflow-x:auto;max-height:150px"></pre>
+      </div>
+
+      <!-- User Order History & Refund Controls -->
+      <div style="margin-top:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <h3 style="font-size:15px;font-weight:800">🧾 我的订单记录（支持模拟退款与权益回收验证）</h3>
+          <button class="btn-secondary" id="btn-refresh-orders" style="padding:5px 10px;font-size:12px">刷新</button>
+        </div>
+        <div id="store-orders-list" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       MODAL: CUSTOM CHARACTER CREATOR STUDIO
+       ==================================================================== -->
+  <div class="modal-backdrop" id="modal-studio">
+    <div class="modal-panel" style="width:min(1020px,96vw)">
+      <div class="modal-head">
+        <h2>🎭 自定义虚构对手工坊</h2>
+        <button class="btn-close-modal" data-close-modal="modal-studio">×</button>
+      </div>
+      <div style="margin-bottom:14px;padding:9px 13px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.38);font-size:12px;color:#a7f3d0">
+        🔒 隐私与合规提示：自定义角色默认仅限本人私密可见，仅用于虚构职场情景与沟通技巧演练，请勿使用真实个人姓名或针对现实个人进行冒充与攻击。
+      </div>
+
+      <div class="studio-grid">
+        <div>
+          <div class="studio-preview-box" id="studio-preview-box">
+            <img id="studio-preview-sprite" src="/assets/characters/boss_zhou_neutral.png" alt="实时预览" style="max-height:375px;object-fit:contain;position:relative;z-index:2" />
+            <svg id="studio-preview-svg" viewBox="0 0 310 410" style="position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none"></svg>
+            <div id="studio-preview-badge" style="position:absolute;left:12px;right:12px;bottom:12px;z-index:4;padding:9px 12px;border-radius:10px;background:rgba(9,12,22,0.88);border-left:4px solid #f59e0b"></div>
+          </div>
+          <div style="margin-top:10px">
+            <div class="field-label">一键叠加性格预设（可组合多重特质）</div>
+            <div id="studio-presets" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+          </div>
+        </div>
+
+        <form class="studio-form" id="studio-form">
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="studio-name">虚构角色昵称 *</label>
+              <input class="field-input" id="studio-name" maxlength="20" placeholder="例如：画饼大师·老K" value="画饼大师·老K" required />
+            </div>
+            <div>
+              <label class="field-label" for="studio-role">职位身份 *</label>
+              <input class="field-input" id="studio-role" maxlength="24" placeholder="例如：空降增长总监" value="空降增长总监" required />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="studio-template">外观原型立绘</label>
+              <select class="field-select" id="studio-template">
+                <option value="boss_zhou">精明高管风（周明轩原型）</option>
+                <option value="candidate_lin">潮流黑话风（林浩然原型）</option>
+                <option value="manager_chen">冷峻精英风（陈美琳原型）</option>
+                <option value="client_gu">浮夸霸总风（顾霆锋原型）</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="studio-bg">交锋场景环境</label>
+              <select class="field-select" id="studio-bg">
+                <option value="office">高管落日办公室</option>
+                <option value="interview">现代玻璃面试间</option>
+                <option value="workspace">暴雨夜项目作战室</option>
+                <option value="meeting">奢华顶层会议室</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="studio-hairstyle">发型设定</label>
+              <input class="field-input" id="studio-hairstyle" value="利落大背头" maxlength="20" />
+            </div>
+            <div>
+              <label class="field-label" for="studio-hair-color">发色氛围滤镜</label>
+              <select class="field-select" id="studio-hair-color">
+                <option value="obsidian">深曜黑（原色）</option>
+                <option value="silver">冷银灰</option>
+                <option value="amber">焦糖棕</option>
+                <option value="crimson">暗酒红</option>
+                <option value="cobalt">极光蓝</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="studio-clothing">服装风格</label>
+              <input class="field-input" id="studio-clothing" value="定制深色西装 + 奢华腕表" maxlength="24" />
+            </div>
+            <div>
+              <label class="field-label" for="studio-accessory">气场配饰叠层</label>
+              <select class="field-select" id="studio-accessory">
+                <option value="none">简约无附加</option>
+                <option value="aura_gold">金色气场光环</option>
+                <option value="monocle">精明金丝单片镜</option>
+                <option value="crown">霸道皇冠标识</option>
+                <option value="dark_aura">高压猩红气场</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label">已选性格特质（直接影响对话弱点与反击策略，点击标签可移除）</label>
+            <div id="studio-traits-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px"></div>
+            <div style="display:flex;gap:6px">
+              <input class="field-input" id="studio-custom-trait" placeholder="添加自定义特质（如：周五傍晚临时加需求）" maxlength="14" />
+              <button type="button" class="btn-secondary" id="btn-add-trait">添加</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label class="field-label" for="studio-style">说话风格</label>
+              <input class="field-input" id="studio-style" value="微笑施压，总把实际利益推给“明年大格局”" maxlength="60" />
+            </div>
+            <div>
+              <label class="field-label" for="studio-difficulty">对局难度 & 主题色</label>
+              <div style="display:flex;gap:8px">
+                <select class="field-select" id="studio-difficulty" style="flex:1">
+                  <option value="normal">标准挑战 (8回合)</option>
+                  <option value="hard">高压进阶 (7回合)</option>
+                  <option value="nightmare">噩梦修罗 (6回合·扩展包)</option>
+                </select>
+                <input type="color" id="studio-accent" value="#f59e0b" style="width:44px;height:38px;border:none;border-radius:8px;background:none" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" for="studio-catchphrases">高频口头禅（每行一句，实战中将直接驱动对手话术）</label>
+            <textarea class="field-textarea" id="studio-catchphrases" rows="2">年轻人要有大格局，不要计较眼前得失
+这件事就按我说的办，下季度给你倾斜资源</textarea>
+          </div>
+
+          <div>
+            <label class="field-label" for="studio-objective">本局反杀目标</label>
+            <input class="field-input" id="studio-objective" value="拒绝无偿背锅与画饼，争取书面确认的合理回报与边界" maxlength="60" />
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
+            <button type="button" class="btn-secondary" data-close-modal="modal-studio">取消</button>
+            <button type="submit" class="btn-primary">✨ 创建私密对手并加入选关</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       MODAL: SETTINGS, AUDIO & RECOVERABLE ACCOUNT
+       ==================================================================== -->
+  <div class="modal-backdrop" id="modal-settings">
+    <div class="modal-panel" style="width:min(620px,95vw)">
+      <div class="modal-head">
+        <h2>⚙️ 视听设置与账号恢复</h2>
+        <button class="btn-close-modal" data-close-modal="modal-settings">×</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div style="padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1)">
+          <h3 style="font-size:14px;font-weight:800;margin-bottom:10px">🎵 音频控制（自动持久化）</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <label for="set-bgm-vol" style="font-size:13px">背景音乐 (BGM)</label>
+            <input type="range" id="set-bgm-vol" min="0" max="100" value="42" style="width:62%" />
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <label for="set-sfx-vol" style="font-size:13px">互动音效 (SFX)</label>
+            <input type="range" id="set-sfx-vol" min="0" max="100" value="68" style="width:62%" />
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="set-muted" />
+            <span>全局静音</span>
+          </label>
+        </div>
+
+        <div style="padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1)">
+          <h3 style="font-size:14px;font-weight:800;margin-bottom:10px">🎬 动画与无障碍设置</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+            <label for="set-anim-speed" style="font-size:13px">演出与打字机速度</label>
+            <select class="field-select" id="set-anim-speed" style="width:180px">
+              <option value="1.35">舒缓沉浸 (0.75x)</option>
+              <option value="1" selected>标准剧场 (1.0x)</option>
+              <option value="0.6">快节奏 (1.5x)</option>
+              <option value="0.05">极速瞬间 (Instant)</option>
+            </select>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+            <input type="checkbox" id="set-reduced-motion" />
+            <span>减弱动态效果（Reduced Motion 无障碍模式）</span>
+          </label>
+        </div>
+
+        <div style="padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1)">
+          <h3 style="font-size:14px;font-weight:800;margin-bottom:10px">🪪 可恢复玩家身份（保障付费权益跨设备找回）</h3>
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <input class="field-input" id="set-display-name" placeholder="你的玩家昵称" />
+            <button class="btn-secondary" id="btn-save-name">保存昵称</button>
+          </div>
+          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px">
+            当前账号恢复码：<strong id="set-recovery-code" style="font-family:var(--font-mono);color:#fde68a"></strong>
+          </div>
+          <div style="display:flex;gap:8px">
+            <input class="field-input" id="set-recover-input" placeholder="输入已有恢复码找回付费权益 (如 WC-XXXX-XXXX-XXXX)" />
+            <button class="btn-primary" id="btn-do-recover">找回账号</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       MODAL: STATS & DIALOGUE HISTORY
+       ==================================================================== -->
+  <div class="modal-backdrop" id="modal-stats">
+    <div class="modal-panel" style="width:min(640px,95vw)">
+      <div class="modal-head">
+        <h2>🏆 玩家职场反杀战绩</h2>
+        <button class="btn-close-modal" data-close-modal="modal-stats">×</button>
+      </div>
+      <div id="stats-content"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal-history">
+    <div class="modal-panel" style="width:min(700px,95vw)">
+      <div class="modal-head">
+        <h2>📜 本局交锋对话实录</h2>
+        <button class="btn-close-modal" data-close-modal="modal-history">×</button>
+      </div>
+      <div id="history-list" style="display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <!-- Critical / Evidence / Breakdown Cut-in Overlay -->
+  <div id="cutin-overlay">
+    <div class="cutin-banner" id="cutin-banner">
+      <div class="cutin-title" id="cutin-title">破防反击!</div>
+      <div class="cutin-sub" id="cutin-sub">CRITICAL COUNTERATTACK</div>
+    </div>
+  </div>
+
+  <!-- Unlock Celebration Overlay -->
+  <div id="unlock-celebration" class="hidden">
+    <div class="unlock-ring">🔓</div>
+    <h2 id="unlock-title" style="font-size:28px;font-weight:900;color:#fde68a">权益解锁成功!</h2>
+    <p id="unlock-desc" style="color:#cbd5e1;font-size:14px">服务端已完成验签与原子发放</p>
+    <button class="btn-primary" id="btn-close-unlock" style="margin-top:8px">立即体验</button>
+  </div>
+
+  <!-- MODAL: LIVING CHARACTER SHARING STUDIO (v2.0) -->
+  <div class="modal-backdrop" id="modal-living-share">
+    <div class="modal-panel" style="width:min(960px,96vw)">
+      <div class="modal-head">
+        <h2>📸 AI 角色名片、关系报告与对话漫画工坊</h2>
+        <button class="btn-close-modal" data-close-modal="modal-living-share">×</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div class="share-tabs" style="margin-bottom:0">
+          <button class="share-tab active" data-lshare-mode="intro">🪪 角色名片卡</button>
+          <button class="share-tab" data-lshare-mode="relationship">💞 关系演变报告</button>
+          <button class="share-tab" data-lshare-mode="highlight">🎬 高能名场面</button>
+          <button class="share-tab" data-lshare-mode="comic">💥 AI 对话漫画</button>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#fde68a;cursor:pointer">
+          <input type="checkbox" id="lshare-redact" />
+          <span>隐私脱敏</span>
+        </label>
+      </div>
+
+      <div id="lshare-code-box" style="padding:9px 12px;border-radius:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35);font-size:12px;color:#a7f3d0;margin-bottom:12px"></div>
+
+      <div class="share-canvas-wrap">
+        <canvas id="lshare-canvas" style="max-width:100%;max-height:460px;height:auto;border-radius:10px"></canvas>
+      </div>
+
+      <div class="share-controls">
+        <button class="btn-primary" id="btn-lshare-download">⬇️ 下载高清 PNG</button>
+        <button class="btn-secondary" id="btn-lshare-gen-code">🔗 生成好友挑战分享码（剥离私密记忆）</button>
+        <button class="btn-secondary" id="btn-lshare-copy-link">📋 复制挑战链接</button>
+        <button class="btn-secondary" id="btn-lshare-native">📤 原生分享</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT SHARED CHARACTER CHALLENGE -->
+  <div class="modal-backdrop" id="modal-import-char">
+    <div class="modal-panel" style="width:min(540px,95vw)">
+      <div class="modal-head">
+        <h2>⚔️ 收到好友的 AI 对手挑战书！</h2>
+        <button class="btn-close-modal" data-close-modal="modal-import-char">×</button>
+      </div>
+      <div id="import-char-preview" style="margin-bottom:16px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button class="btn-secondary" data-close-modal="modal-import-char">先看看别的</button>
+        <button class="btn-primary" id="btn-confirm-import-char">✨ 复刻到我的角色库并迎战</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
