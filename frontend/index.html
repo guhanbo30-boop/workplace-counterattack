@@ -75,12 +75,27 @@
         <nav class="menu-nav">
           <button class="nav-btn highlight" id="btn-open-creator-nav">✨ 创造你的专属对手</button>
           <button class="nav-btn" id="btn-open-challenges-nav">🎯 经典挑战关卡</button>
-          <button class="nav-btn" id="btn-home-store">💳 商店 / Vibe Pay</button>
+          <button class="nav-btn" id="btn-home-store">💳 商店 / 支付</button>
           <button class="nav-btn" id="btn-home-stats">🏆 档案</button>
           <button class="nav-btn" id="btn-home-settings">⚙️ 设置</button>
           <button class="nav-btn" id="btn-home-mute" title="静音切换">🔊</button>
         </nav>
       </header>
+
+      <!-- Prominent Account Identity, Sign-In, Register & Guest Recovery Bar -->
+      <div class="account-status-bar" id="home-account-bar">
+        <div class="account-pill-badge" id="home-account-pill">
+          <span class="dot"></span>
+          <span id="home-account-label">游客模式（直接试玩，无需登录）</span>
+        </div>
+        <div class="account-quick-btns" id="home-account-actions">
+          <button class="btn-primary" id="btn-open-login" style="padding:7px 14px;font-size:12.5px">🔑 登录</button>
+          <button class="btn-secondary" id="btn-open-register" style="padding:7px 14px;font-size:12.5px">✨ 注册（保留当前存档）</button>
+          <button class="btn-secondary" id="btn-open-recover" style="padding:7px 14px;font-size:12.5px">🛟 找回游客档案</button>
+          <button class="btn-secondary hidden" id="btn-account-manage" style="padding:7px 14px;font-size:12.5px">🪪 账号与安全</button>
+          <button class="mini-btn danger hidden" id="btn-home-logout" style="padding:7px 12px;font-size:12.5px">退出登录</button>
+        </div>
+      </div>
 
       <!-- Hero: Create Your Own AI Character -->
       <div class="home-hero">
@@ -715,11 +730,40 @@
         <button class="btn-close-modal" data-close-modal="modal-store">×</button>
       </div>
 
+      <!-- Payment Return Reconciliation Guidance Banner -->
+      <div id="payment-return-banner" class="payment-return-banner hidden">
+        <div style="font-size:15px;font-weight:900;color:#fff" id="payment-return-title">正在向服务端核验支付状态……</div>
+        <div style="font-size:13px;color:#cbd5e1;line-height:1.5" id="payment-return-desc"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px" id="payment-return-actions"></div>
+      </div>
+
       <div id="store-env-notice" style="padding:10px 14px;border-radius:12px;background:rgba(168,85,247,0.14);border:1px solid rgba(168,85,247,0.45);font-size:12.5px;color:#f3e8ff;line-height:1.55">
         正在读取支付环境状态……
       </div>
+
+      <!-- Guest Purchase & Recovery Protection Card (Zero Forced Registration!) -->
+      <div id="store-guest-guard" class="store-guest-guard hidden">
+        <div>
+          <strong>🛡️ 游客购买保护提示（无需注册即可直接下单）</strong><br/>
+          订单与已购剧本将绑定在当前服务端游戏档案上。为防清 Cookie 或换浏览器丢失已购内容，建议点击下方生成并保存「私密游客恢复码」，或随时升级注册为正式游戏账号（完整保留原档案与订单）。
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn-primary" id="btn-store-gen-recovery" style="padding:7px 14px;font-size:12.5px">🔑 生成私密游客恢复码</button>
+          <button class="btn-secondary" id="btn-store-upgrade-reg" style="padding:7px 14px;font-size:12.5px">✨ 注册游戏账号（保留原档案）</button>
+          <button class="btn-secondary" id="btn-store-open-recover" style="padding:7px 14px;font-size:12.5px">🛟 已有恢复码？去找回</button>
+        </div>
+        <div id="store-recovery-display" class="recovery-code-box hidden">
+          <div style="font-size:12px;color:#a7f3d0;font-weight:800">请立即保存您的私密恢复码（仅展示这一次，清 Cookie 或换浏览器后可用此码找回原档案与订单）：</div>
+          <div class="recovery-code-value" id="store-recovery-code-val"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-primary" id="btn-copy-store-recovery" style="padding:6px 12px;font-size:12px">📋 复制恢复码</button>
+            <button class="mini-btn" id="btn-hide-store-recovery">我已妥善保存，隐藏</button>
+          </div>
+        </div>
+      </div>
+
       <div style="margin-top:8px;font-size:11.5px;color:#94a3b8">
-        透明商业化承诺：以下价格为试行定价（上线真实销售前需项目负责人批准）；零诱导挫败机制、零隐藏扣费、所有权益均由服务端验签后原子发放。
+        透明商业化承诺：以下价格为试行定价（上线真实销售前需项目负责人批准）；支付宝收银台登录与本游戏账号相互独立，所有权益均由服务端验签或主动查单确认后原子发放。
       </div>
 
       <div class="store-grid" id="store-products-grid"></div>
@@ -744,8 +788,10 @@
           <button class="btn-secondary hidden" id="btn-mock-replay-dup">🔁 安全测试：重放重复回调</button>
         </div>
 
-        <div id="live-cashier-controls" class="hidden" style="margin-top:8px">
-          <a id="live-checkout-link" href="#" target="_blank" rel="noopener" class="btn-primary" style="display:inline-block;text-decoration:none">前往支付宝收银台</a>
+        <div id="live-cashier-controls" class="hidden" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+          <a id="live-checkout-link" href="#" target="_blank" rel="noopener" class="btn-primary" style="display:inline-block;text-decoration:none">💳 前往支付宝官方收银台</a>
+          <button class="btn-secondary" id="btn-live-reconcile">🔄 我已付款，服务端查单确认</button>
+          <button class="mini-btn danger" id="btn-live-cancel">取消待支付订单</button>
         </div>
 
         <pre id="checkout-audit-log" style="margin-top:12px;padding:10px;border-radius:10px;background:#06080f;border:1px solid rgba(255,255,255,0.1);font-size:11.5px;color:#7dd3fc;overflow-x:auto;max-height:150px"></pre>
@@ -947,17 +993,105 @@
         </div>
 
         <div style="padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1)">
-          <h3 style="font-size:14px;font-weight:800;margin-bottom:10px">🪪 可恢复玩家身份（保障付费权益跨设备找回）</h3>
+          <h3 style="font-size:14px;font-weight:800;margin-bottom:10px">🪪 游戏身份与档案保护</h3>
+          <div style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px" id="set-identity-summary">当前身份：游客模式</div>
           <div style="display:flex;gap:8px;margin-bottom:10px">
             <input class="field-input" id="set-display-name" placeholder="你的玩家昵称" />
             <button class="btn-secondary" id="btn-save-name">保存昵称</button>
           </div>
-          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px">
-            当前账号恢复码：<strong id="set-recovery-code" style="font-family:var(--font-mono);color:#fde68a"></strong>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button class="btn-primary" id="btn-settings-open-account" style="padding:8px 14px;font-size:12.5px">🔑 打开登录 / 注册 / 找回中心</button>
+            <button class="btn-secondary" id="btn-settings-rotate-code" style="padding:8px 14px;font-size:12.5px">🛟 生成新游客恢复码</button>
           </div>
-          <div style="display:flex;gap:8px">
-            <input class="field-input" id="set-recover-input" placeholder="输入已有恢复码找回付费权益 (如 WC-XXXX-XXXX-XXXX)" />
-            <button class="btn-primary" id="btn-do-recover">找回账号</button>
+          <div id="settings-recovery-box" class="recovery-code-box hidden" style="margin-top:10px">
+            <div style="font-size:12px;color:#a7f3d0">新签发恢复码（仅显示本次，请立即保存）：</div>
+            <div class="recovery-code-value" id="set-recovery-code"></div>
+            <button class="btn-secondary" id="btn-copy-set-recovery" style="padding:5px 10px;font-size:12px">📋 复制恢复码</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================
+       MODAL: DEDICATED ACCOUNT PORTAL (SIGN-IN / REGISTER / GUEST RECOVERY)
+       ==================================================================== -->
+  <div class="modal-backdrop" id="modal-account">
+    <div class="modal-panel" style="width:min(540px,96vw)">
+      <div class="modal-head">
+        <h2>🪪 游戏账号与游客档案找回</h2>
+        <button class="btn-close-modal" data-close-modal="modal-account">×</button>
+      </div>
+
+      <div id="account-modal-current" style="padding:10px 13px;border-radius:12px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.35);font-size:12.5px;color:#e0f2fe;margin-bottom:14px;line-height:1.5">
+        正在读取当前身份……
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="login">🔑 账号登录</button>
+        <button type="button" class="auth-tab" data-auth-tab="register">✨ 注册账号</button>
+        <button type="button" class="auth-tab" data-auth-tab="recover">🛟 找回游客档案</button>
+      </div>
+
+      <!-- Tab 1: Sign In -->
+      <form id="form-auth-login" class="studio-form">
+        <div>
+          <label class="field-label" for="auth-login-user">游戏用户名</label>
+          <input class="field-input" id="auth-login-user" autocomplete="username" placeholder="请输入已注册的用户名" required />
+        </div>
+        <div>
+          <label class="field-label" for="auth-login-pass">密码</label>
+          <input type="password" class="field-input" id="auth-login-pass" autocomplete="current-password" placeholder="请输入登录密码" required />
+        </div>
+        <p style="font-size:11.5px;color:#94a3b8;line-height:1.5">
+          说明：登录既有游戏账号会直接切换至该账号的独立档案与已购权益；支付宝收银台内的登录与游戏登录相互独立。
+        </p>
+        <button type="submit" class="btn-primary" style="width:100%;padding:11px">🔑 登录游戏账号</button>
+      </form>
+
+      <!-- Tab 2: Register (Guest Upgrade In-Place!) -->
+      <form id="form-auth-register" class="studio-form hidden">
+        <div id="register-guest-keep-banner" style="padding:10px 12px;border-radius:11px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);font-size:12.5px;color:#a7f3d0;line-height:1.5">
+          🎉 您当前处于游客试玩档案：立即注册将<strong>原样保留</strong>您现有的全部角色、对话记录、订单与已解锁剧本！
+        </div>
+        <div>
+          <label class="field-label" for="auth-reg-user">设置用户名（3–24 位中英文/数字/下划线）*</label>
+          <input class="field-input" id="auth-reg-user" autocomplete="username" maxlength="24" placeholder="例如：workplace_hero" required />
+        </div>
+        <div>
+          <label class="field-label" for="auth-reg-pass">设置密码（至少 6 位）*</label>
+          <input type="password" class="field-input" id="auth-reg-pass" autocomplete="new-password" minlength="6" placeholder="请输入密码" required />
+        </div>
+        <div>
+          <label class="field-label" for="auth-reg-pass2">确认密码 *</label>
+          <input type="password" class="field-input" id="auth-reg-pass2" autocomplete="new-password" minlength="6" placeholder="请再次输入密码" required />
+        </div>
+        <button type="submit" class="btn-primary" style="width:100%;padding:11px">✨ 确认注册并保存当前档案</button>
+      </form>
+
+      <!-- Tab 3: Recover Guest Profile via Rotating Recovery Code -->
+      <div id="panel-auth-recover" class="studio-form hidden">
+        <div style="padding:10px 12px;border-radius:11px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);font-size:12.5px;color:#fef3c7;line-height:1.55">
+          <strong>如何保存与找回游客档案？</strong><br/>
+          1. 在商店或下方点击「生成私密恢复码」并复制到备忘录。<br/>
+          2. 清理 Cookie 或更换浏览器后，在此输入恢复码即可完整找回原游客档案、角色、订单与已购剧本。<br/>
+          3. 为保障安全，<strong>每次找回成功后都会自动注销旧会话并签发一枚全新恢复码</strong>（旧码立即作废）。
+        </div>
+
+        <form id="form-auth-recover" style="display:flex;flex-direction:column;gap:10px">
+          <div>
+            <label class="field-label" for="auth-recover-code">输入游客恢复码</label>
+            <input class="field-input" id="auth-recover-code" placeholder="如 WC-XXXX-XXXX-XXXX-XXXX" style="font-family:var(--font-mono)" required />
+          </div>
+          <button type="submit" class="btn-primary" style="width:100%;padding:11px">🛟 立即找回原游客档案与订单</button>
+        </form>
+
+        <div style="padding-top:10px;border-top:1px solid rgba(255,255,255,0.1)">
+          <button type="button" class="btn-secondary" id="btn-account-gen-recovery" style="width:100%;padding:10px">🔑 为当前档案生成 / 更换私密恢复码</button>
+          <div id="account-new-recovery-box" class="recovery-code-box hidden">
+            <div style="font-size:12px;color:#a7f3d0;font-weight:800" id="account-new-recovery-msg">请立即复制并保存您的新恢复码（仅显示本次）：</div>
+            <div class="recovery-code-value" id="account-new-recovery-val"></div>
+            <button type="button" class="btn-primary" id="btn-copy-account-recovery" style="padding:6px 12px;font-size:12px">📋 复制新恢复码</button>
           </div>
         </div>
       </div>

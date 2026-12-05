@@ -12,6 +12,7 @@ import re
 import secrets
 import sys
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -26,7 +27,7 @@ if str(BASE_DIR) not in sys.path:
 load_dotenv(BASE_DIR / ".env")
 
 from ai_module import AIModelManager, AIQuotaExceededError
-from backend.database import Database, utc_now
+from backend.database import AuthError, Database, utc_now
 from game_engine import (
     ANIMATION_PERSONALITIES,
     GameStateMachine,
@@ -74,7 +75,14 @@ def make_handler(ctx: AppContext):
             if os.environ.get("QUIET_SERVER_LOGS") != "1":
                 sys.stderr.write(f"[Server] {self.address_string()} - {format % args}\n")
 
-        def _send_json(self, status: int, data: Dict[str, Any]) -> None:
+        def _send_json(
+            self,
+            status: int,
+            data: Dict[str, Any],
+            *,
+            session_cookie: Optional[str] = None,
+            clear_cookie: bool = False,
+        ) -> None:
             raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -82,16 +90,27 @@ def make_handler(ctx: AppContext):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
+            if clear_cookie:
+                self.send_header("Set-Cookie", "wc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+            elif session_cookie:
+                self.send_header(
+                    "Set-Cookie",
+                    f"wc_session={session_cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+                )
             self.end_headers()
             self.wfile.write(raw)
 
-        def _read_json(self) -> Dict[str, Any]:
+        def _read_body_dict(self) -> Dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0") or 0)
             if length <= 0:
                 return {}
             if length > 256 * 1024:
                 raise ValueError("请求体过大。")
             body = self.rfile.read(length)
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/x-www-form-urlencoded" in ctype:
+                qs = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+                return {k: v[0] if len(v) == 1 else v for k, v in qs.items()}
             try:
                 parsed = json.loads(body.decode("utf-8"))
                 if not isinstance(parsed, dict):
@@ -100,11 +119,26 @@ def make_handler(ctx: AppContext):
             except json.JSONDecodeError as exc:
                 raise ValueError(f"无效 JSON 格式: {exc}")
 
+        def _read_json(self) -> Dict[str, Any]:
+            return self._read_body_dict()
+
         def _get_token(self) -> str:
             auth = self.headers.get("Authorization", "")
             if auth.lower().startswith("bearer "):
                 return auth[7:].strip()
-            return self.headers.get("X-Session-Token", "").strip()
+            hdr = self.headers.get("X-Session-Token", "").strip()
+            if hdr:
+                return hdr
+            cookie_hdr = self.headers.get("Cookie", "")
+            if cookie_hdr:
+                c = SimpleCookie()
+                try:
+                    c.load(cookie_hdr)
+                    if "wc_session" in c:
+                        return c["wc_session"].value.strip()
+                except Exception:
+                    pass
+            return ""
 
         def _require_user(self) -> Optional[Dict[str, Any]]:
             token = self._get_token()
@@ -373,7 +407,7 @@ def make_handler(ctx: AppContext):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "BAD_REQUEST", "message": str(e)})
                 return
 
-            # 1. Auth Session Initialization (Guest or existing token verification)
+            # 1. Auth Session Initialization (HttpOnly cookie-first Guest or existing session verification)
             if path == "/api/auth/session":
                 token = self._get_token() or str(body.get("session_token", "")).strip()
                 if token:
@@ -384,25 +418,93 @@ def make_handler(ctx: AppContext):
                             {
                                 "user_id": existing["id"],
                                 "session_token": token,
+                                "username": existing.get("username"),
                                 "display_name": existing["display_name"],
                                 "is_guest": bool(existing["is_guest"]),
+                                "has_recovery_code": bool(existing.get("has_recovery_code")),
                                 "is_new": False,
                             },
+                            session_cookie=token,
                         )
                         return
                 created = ctx.db.create_user(str(body.get("display_name", "职场挑战者"))[:24] or "职场挑战者")
                 created["is_new"] = True
-                self._send_json(HTTPStatus.CREATED, created)
+                self._send_json(HTTPStatus.CREATED, created, session_cookie=created["session_token"])
                 return
 
-            # 2. Recoverable Account Identity
+            # 1b. Game Account Registration (upgrades current guest in-place preserving all progress/orders/entitlements!)
+            if path == "/api/auth/register":
+                current_token = self._get_token()
+                current_user = ctx.db.get_user_by_token(current_token) if current_token else None
+                upgrade_id = None
+                if current_user and current_user.get("is_guest") and not body.get("force_new"):
+                    upgrade_id = current_user["id"]
+                elif current_user and not current_user.get("is_guest") and not body.get("force_new"):
+                    self._send_json(
+                        HTTPStatus.CONFLICT,
+                        {"error": "ALREADY_REGISTERED", "message": "当前已登录正式账号，如需注册新号请先退出登录。"},
+                    )
+                    return
+                try:
+                    reg = ctx.db.register_account(
+                        username=str(body.get("username", "")),
+                        password=str(body.get("password", "")),
+                        display_name=body.get("display_name"),
+                        upgrade_guest_user_id=upgrade_id,
+                    )
+                    self._send_json(HTTPStatus.CREATED, reg, session_cookie=reg["session_token"])
+                except AuthError as ae:
+                    self._send_json(ae.status_code, {"error": ae.code, "message": ae.message})
+                return
+
+            # 1c. Existing Game Account Sign-In (separate identity, never auto-merges unrelated guest orders)
+            if path == "/api/auth/login":
+                try:
+                    logged = ctx.db.login_account(
+                        username=str(body.get("username", "")),
+                        password=str(body.get("password", "")),
+                    )
+                    self._send_json(HTTPStatus.OK, logged, session_cookie=logged["session_token"])
+                except AuthError as ae:
+                    self._send_json(ae.status_code, {"error": ae.code, "message": ae.message})
+                return
+
+            # 1d. Sign Out (revokes active session & clears HttpOnly cookie)
+            if path == "/api/auth/logout":
+                tok = self._get_token()
+                if tok:
+                    ctx.db.logout_session(tok)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"logged_out": True, "message": "已安全退出当前会话。"},
+                    clear_cookie=True,
+                )
+                return
+
+            # 2. Recover Guest/Player Profile by Recovery Code (revokes old sessions + rotates recovery code!)
             if path == "/api/auth/recover":
                 code = str(body.get("recovery_code", "")).strip()
-                recovered = ctx.db.recover_user_by_code(code)
-                if not recovered:
-                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "INVALID_CODE", "message": "未找到匹配的恢复码，请检查输入。"})
+                try:
+                    recovered = ctx.db.recover_user_by_code(code)
+                except AuthError as ae:
+                    self._send_json(ae.status_code, {"error": ae.code, "message": ae.message})
                     return
-                self._send_json(HTTPStatus.OK, recovered)
+                if not recovered:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "INVALID_CODE", "message": "未找到匹配的恢复码（或该恢复码已使用失效），请检查输入。"})
+                    return
+                self._send_json(HTTPStatus.OK, recovered, session_cookie=recovered["session_token"])
+                return
+
+            # 2b. Generate / Rotate Private Guest Recovery Code (shown ONCE, only hash persisted)
+            if path == "/api/auth/recovery-code/rotate":
+                user = self._require_user()
+                if not user:
+                    return
+                try:
+                    res = ctx.db.rotate_recovery_code(user["id"])
+                    self._send_json(HTTPStatus.OK, res)
+                except AuthError as ae:
+                    self._send_json(ae.status_code, {"error": ae.code, "message": ae.message})
                 return
 
             # 3. Payment Webhook (Server-to-Server, NO user auth header — authenticated strictly by signature!)
@@ -522,6 +624,28 @@ def make_handler(ctx: AppContext):
                     )
                     ent = ctx.payments["entitlements"].get_user_entitlements(user["id"])
                     self._send_json(HTTPStatus.OK, {"refund_result": res, "entitlements": ent})
+                except PaymentError as pe:
+                    self._send_json(pe.status_code, {"error": pe.code, "message": pe.message})
+                return
+
+            # 6b. Server-side Reconcile Order (verifies status with provider after checkout return)
+            m = re.match(r"^/api/payments/orders/([A-Za-z0-9_-]+)/reconcile$", path)
+            if m:
+                try:
+                    res = ctx.payments["orders"].reconcile_order_for_user(user["id"], m.group(1))
+                    self._send_json(HTTPStatus.OK, res)
+                except PaymentError as pe:
+                    self._send_json(pe.status_code, {"error": pe.code, "message": pe.message})
+                except RuntimeError as re_err:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "PROVIDER_NOT_CONFIGURED", "message": str(re_err)})
+                return
+
+            # 6c. Cancel Pending Order (grants zero entitlements)
+            m = re.match(r"^/api/payments/orders/([A-Za-z0-9_-]+)/cancel$", path)
+            if m:
+                try:
+                    cancelled = ctx.payments["orders"].cancel_pending_order_for_user(user["id"], m.group(1))
+                    self._send_json(HTTPStatus.OK, {"order": cancelled, "message": "待支付订单已取消，未发放任何权益。"})
                 except PaymentError as pe:
                     self._send_json(pe.status_code, {"error": pe.code, "message": pe.message})
                 return

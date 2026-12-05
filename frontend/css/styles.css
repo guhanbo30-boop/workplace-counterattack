@@ -2011,6 +2011,12 @@ body.reduced-motion *::after {
   gap: 6px;
 }
 
+.char-card-actions .mini-btn {
+  flex: 1 1 auto;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .mini-btn {
   padding: 5px 9px;
   border-radius: 8px;
@@ -2431,5 +2437,267 @@ body.reduced-motion *::after {
   }
   .slider-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   v2.1 ACCOUNT PORTAL, GUEST RECOVERY & 390px MOBILE POLISH
+   ========================================================================== */
+
+.account-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin: 8px 0 6px;
+  border-radius: 14px;
+  background: rgba(14, 20, 36, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+}
+
+.account-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.account-pill-badge .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.account-pill-badge.registered .dot {
+  background: #10b981;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);
+}
+
+.account-quick-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.auth-tab {
+  padding: 10px 8px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  text-align: center;
+  transition: all 0.18s ease;
+}
+
+.auth-tab.active {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(244, 63, 94, 0.24));
+  border-color: var(--accent);
+  color: #fef3c7;
+}
+
+.recovery-code-box {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  margin: 10px 0;
+}
+
+.recovery-code-value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  color: #fde68a;
+  word-break: break-all;
+  margin: 6px 0;
+}
+
+.payment-return-banner {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(16, 185, 129, 0.14));
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.store-guest-guard {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #fef3c7;
+  line-height: 1.5;
+}
+
+/* Crisp ~390px Phone Viewport Polish */
+@media (max-width: 560px) {
+  .env-ribbon {
+    width: 100%;
+    left: 0;
+    transform: none;
+    border-radius: 0;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  .home-shell {
+    padding: 68px 14px 48px;
+  }
+  .menu-header {
+    padding: 10px 0 8px !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .brand-title-cn {
+    font-size: 22px;
+  }
+  .brand-title-en {
+    font-size: 9.5px;
+    letter-spacing: 1.5px;
+  }
+  .menu-nav {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .nav-btn {
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 12.5px;
+    min-height: 40px;
+  }
+  .account-status-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .account-quick-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .home-hero {
+    padding: 8px 0 16px;
+    min-height: auto;
+    gap: 16px;
+  }
+  .hero-headline {
+    font-size: 30px;
+  }
+  .hero-subline {
+    font-size: 14px;
+  }
+  .quick-create-bar {
+    flex-direction: column;
+    padding: 8px;
+  }
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn-start-game {
+    justify-content: center;
+    transform: none;
+    padding: 13px 18px;
+    font-size: 15.5px;
+  }
+  .btn-start-game span {
+    transform: none;
+  }
+  .hero-showcase {
+    height: 250px;
+  }
+  #home-showcase-img {
+    max-height: 240px;
+  }
+  .characters-grid,
+  .continue-grid,
+  .rec-grid,
+  .challenge-compact-grid,
+  .store-grid {
+    grid-template-columns: 1fr;
+  }
+  .creator-shell {
+    padding: 68px 14px 40px;
+  }
+  .form-row-2 {
+    grid-template-columns: 1fr;
+  }
+  .modal-backdrop {
+    padding: 10px;
+  }
+  .modal-panel {
+    padding: 16px;
+    border-radius: 16px;
+    max-height: 92vh;
+  }
+  .auth-tabs {
+    gap: 5px;
+  }
+  .auth-tab {
+    font-size: 12px;
+    padding: 9px 4px;
+  }
+  .chat-top-bar,
+  .battle-hud {
+    padding: 68px 10px 6px;
+    gap: 6px;
+  }
+  .rel-card-hud {
+    width: 100%;
+    padding: 7px 10px;
+  }
+  .battle-console {
+    padding: 0 10px 10px;
+  }
+  .vn-dialogue-panel {
+    padding: 11px 13px;
+  }
+  .vn-text {
+    font-size: 14px;
+    min-height: 44px;
+  }
+  .input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn-send-turn {
+    width: 100%;
+    padding: 11px;
+  }
+  .evidence-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .character-stage {
+    padding-bottom: 315px !important;
+  }
+  .char-anchor {
+    height: min(44vh, 330px);
   }
 }

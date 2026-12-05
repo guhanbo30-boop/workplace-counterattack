@@ -204,6 +204,21 @@ class SQLiteOrderService(OrderService):
         ):
             raise PaymentError("ALREADY_OWNED", "您已永久拥有该商品包含的全部权益，无需重复购买。", 409)
 
+        # Preserve existing PENDING order for the same (user, product, env) to avoid duplicate pending orders!
+        with self.db.read() as conn:
+            pending_existing = conn.execute(
+                """
+                SELECT * FROM payment_orders
+                WHERE user_id = ? AND product_id = ? AND environment = ? AND status = 'PENDING'
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (user_id, product_id, self.provider.environment.value),
+            ).fetchone()
+            if pending_existing:
+                formatted = self._format_order_row(dict(pending_existing))
+                formatted["reused_pending"] = True
+                return formatted
+
         if idempotency_key:
             with self.db.read() as conn:
                 existing = conn.execute(
@@ -432,6 +447,127 @@ class SQLiteOrderService(OrderService):
                     "status": OrderStatus.FAILED.value,
                     "message": "支付失败已记录，未发放权益。",
                 }
+
+    def cancel_pending_order_for_user(self, user_id: str, out_trade_no: str) -> Dict[str, Any]:
+        """Cancels a user's own PENDING order without granting any entitlements."""
+        with self.db.transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM payment_orders WHERE out_trade_no = ?", (out_trade_no,)
+            ).fetchone()
+            if not row:
+                raise PaymentError("ORDER_NOT_FOUND", "订单不存在。", 404)
+            if row["user_id"] != user_id:
+                raise PaymentError("FORBIDDEN", "无权操作其他用户的订单。", 403)
+            if row["status"] != OrderStatus.PENDING.value:
+                raise PaymentError("INVALID_STATE", f"仅待支付订单可取消（当前状态：{row['status']}）。", 409)
+            conn.execute(
+                "UPDATE payment_orders SET status = 'CANCELLED', failure_reason = '用户主动取消未支付订单' WHERE out_trade_no = ?",
+                (out_trade_no,),
+            )
+            updated = conn.execute(
+                "SELECT * FROM payment_orders WHERE out_trade_no = ?", (out_trade_no,)
+            ).fetchone()
+        return self._format_order_row(dict(updated))
+
+    def reconcile_order_for_user(self, user_id: str, out_trade_no: str) -> Dict[str, Any]:
+        """
+        Server-side payment reconciliation after user returns from checkout.
+        NEVER unlocks from return_url query params alone: queries provider with signature check.
+        """
+        order = self.get_order_for_user(user_id, out_trade_no)
+        if not order:
+            raise PaymentError("ORDER_NOT_FOUND", "订单不存在。", 404)
+
+        if order["status"] != OrderStatus.PENDING.value:
+            return {
+                "order": order,
+                "unlocked": order["status"] == OrderStatus.PAID.value,
+                "entitlements": self.entitlements.get_user_entitlements(user_id),
+                "message": (
+                    "订单已确认支付并解锁对应权益。"
+                    if order["status"] == OrderStatus.PAID.value
+                    else f"当前订单状态：{order['status']}，未发放权益。"
+                ),
+            }
+
+        # Query authoritative payment provider (returns None in local mock or if buyer hasn't paid yet)
+        verification = self.provider.query_order_status(out_trade_no)
+        if verification is None:
+            return {
+                "order": order,
+                "unlocked": False,
+                "entitlements": self.entitlements.get_user_entitlements(user_id),
+                "message": (
+                    "本地模拟订单仍待支付：未收到有效验签通知，不会发放权益。"
+                    if order.get("is_mock")
+                    else "服务端查单确认：支付宝侧尚未完成付款（待支付），未发放权益且未扣款。"
+                ),
+            }
+
+        if not verification.verified:
+            raise PaymentError("INVALID_SIGNATURE", f"服务端查单验签失败：{verification.reason}", 401)
+
+        # Apply the exact same atomic idempotent fulfillment rules as webhook notifications!
+        now = utc_now()
+        with self.db.transaction() as conn:
+            order_row = conn.execute(
+                "SELECT * FROM payment_orders WHERE out_trade_no = ?", (out_trade_no,)
+            ).fetchone()
+            if not order_row:
+                raise PaymentError("ORDER_NOT_FOUND", "订单不存在。", 404)
+
+            if verification.event_type == "TRADE_SUCCESS":
+                if verification.paid_amount_fen != int(order_row["amount_fen"]):
+                    conn.execute(
+                        "UPDATE payment_orders SET status = 'FAILED', failure_reason = ? WHERE out_trade_no = ?",
+                        (f"Reconcile amount mismatch: {verification.paid_amount_fen}", out_trade_no),
+                    )
+                    raise PaymentError("AMOUNT_MISMATCH", "查单金额与订单金额不一致，已拒绝解锁。", 400)
+
+                if order_row["status"] == OrderStatus.PENDING.value:
+                    product = get_product(order_row["product_id"])
+                    if not product:
+                        raise PaymentError("INVALID_PRODUCT", "商品配置异常。", 500)
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO payment_events (id, out_trade_no, provider_trade_no, event_type, verified, payload_json, received_at)
+                        VALUES (?, ?, ?, 'TRADE_SUCCESS', 1, ?, ?)
+                        """,
+                        (
+                            f"evt_{secrets.token_hex(8)}",
+                            out_trade_no,
+                            verification.provider_trade_no or f"QRY_{out_trade_no}",
+                            json.dumps(verification.raw_payload, ensure_ascii=False),
+                            now,
+                        ),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE payment_orders
+                        SET status = 'PAID', provider_trade_no = ?, paid_at = ?
+                        WHERE out_trade_no = ? AND status = 'PENDING'
+                        """,
+                        (verification.provider_trade_no, now, out_trade_no),
+                    )
+                    self.entitlements.grant_for_order(conn, user_id, out_trade_no, product)
+            elif verification.event_type == "TRADE_CLOSED":
+                if order_row["status"] == OrderStatus.PENDING.value:
+                    conn.execute(
+                        "UPDATE payment_orders SET status = 'CANCELLED', failure_reason = '支付宝交易关闭' WHERE out_trade_no = ?",
+                        (out_trade_no,),
+                    )
+
+        refreshed = self.get_order_for_user(user_id, out_trade_no)
+        return {
+            "order": refreshed,
+            "unlocked": bool(refreshed and refreshed["status"] == OrderStatus.PAID.value),
+            "entitlements": self.entitlements.get_user_entitlements(user_id),
+            "message": (
+                "服务端查单验签通过！对应权益已解锁至当前游戏档案。"
+                if refreshed and refreshed["status"] == OrderStatus.PAID.value
+                else "订单未支付或已关闭，未发放权益。"
+            ),
+        }
 
     def refund_order_for_user(
         self, user_id: str, out_trade_no: str, reason: str = "用户申请退款"

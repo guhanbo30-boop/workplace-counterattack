@@ -8,11 +8,26 @@ CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     session_token_hash TEXT UNIQUE NOT NULL,
     recovery_code_hash TEXT UNIQUE,
+    username TEXT UNIQUE,
+    password_hash TEXT,
     display_name TEXT NOT NULL DEFAULT '职场挑战者',
     is_guest INTEGER NOT NULL DEFAULT 1,
+    has_recovery_code INTEGER NOT NULL DEFAULT 0,
+    recovery_rotated_at TEXT,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked);
 
 CREATE TABLE IF NOT EXISTS entitlements (
     id TEXT PRIMARY KEY,

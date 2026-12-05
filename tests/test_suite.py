@@ -36,16 +36,25 @@ class InProcessClient:
     def __init__(self, ctx: AppContext):
         self.handler_cls = make_handler(ctx)
 
-    def request(self, method: str, path: str, body=None, token: str = ""):
-        raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else b""
+    def request(self, method: str, path: str, body=None, token: str = "", cookie: str = "", content_type: str = "application/json"):
+        if body is None:
+            raw_body = b""
+        elif isinstance(body, (bytes, bytearray)):
+            raw_body = bytes(body)
+        elif isinstance(body, str):
+            raw_body = body.encode("utf-8")
+        else:
+            raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers = [
             f"{method} {path} HTTP/1.1",
             "Host: 127.0.0.1:8765",
-            "Content-Type: application/json",
+            f"Content-Type: {content_type}",
             f"Content-Length: {len(raw_body)}",
         ]
         if token:
             headers.append(f"Authorization: Bearer {token}")
+        if cookie:
+            headers.append(f"Cookie: {cookie}")
         raw_req = ("\r\n".join(headers) + "\r\n\r\n").encode("utf-8") + raw_body
 
         rfile = io.BytesIO(raw_req)
@@ -61,12 +70,18 @@ class InProcessClient:
         self.handler_cls(DummySocket(), ("127.0.0.1", 55555), None)
         raw_resp = wfile.getvalue()
         head, _, resp_body = raw_resp.partition(b"\r\n\r\n")
-        status_line = head.split(b"\r\n", 1)[0].decode("latin-1")
-        status_code = int(status_line.split(" ")[1])
+        head_lines = head.decode("latin-1").split("\r\n")
+        status_code = int(head_lines[0].split(" ")[1])
+        resp_headers = {}
+        for line in head_lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                resp_headers[k.strip().lower()] = v.strip()
         try:
             parsed = json.loads(resp_body.decode("utf-8"))
         except Exception:
             parsed = {"raw": resp_body.decode("utf-8", errors="replace")}
+        self.last_headers = resp_headers
         return status_code, parsed
 
 
@@ -744,6 +759,258 @@ class WorkplaceCounterattackTestSuite(unittest.TestCase):
         st_boot, boot = self._req("GET", "/api/bootstrap", token=tok)
         self.assertEqual(st_boot, 200)
         self.assertEqual(boot["max_character_slots"], 10)  # 5 free + 5 purchased!
+
+    # === 6. v2.1 Cookie-First Auth, Guest Checkout, Rotating Recovery & Account Upgrade ===
+
+    def _extract_cookie(self) -> str:
+        sc = self.client.last_headers.get("set-cookie", "")
+        return sc.split(";", 1)[0] if sc else ""
+
+    def test_21_cookie_guest_play_create_character_and_refresh_resume(self):
+        """Verification #1: Guest plays without login via HttpOnly cookie, saves progress, resumes after refresh."""
+        st, sess = self.client.request("POST", "/api/auth/session", {})
+        self.assertEqual(st, 201)
+        set_cookie_hdr = self.client.last_headers.get("set-cookie", "")
+        self.assertIn("HttpOnly", set_cookie_hdr)
+        self.assertIn("SameSite=Lax", set_cookie_hdr)
+        cookie = self._extract_cookie()
+        self.assertTrue(cookie.startswith("wc_session="))
+
+        # Create character + play 1 open turn using ONLY cookie (no Bearer header!)
+        st_c, ch = self.client.request(
+            "POST",
+            "/api/characters",
+            {"nickname": "刷新留存测试·周总", "role": "研发总监", "appearance": {"portrait_template": "boss_zhou"}},
+            cookie=cookie,
+        )
+        self.assertEqual(st_c, 201)
+        cid = ch["character"]["id"]
+
+        _, cnv = self.client.request("POST", "/api/conversations", {"character_id": cid}, cookie=cookie)
+        cnv_id = cnv["conversation"]["id"]
+        st_m, msg_res = self.client.request(
+            "POST",
+            f"/api/conversations/{cnv_id}/message",
+            {"message": "去年项目增长38%，今天想谈加薪。"},
+            cookie=cookie,
+        )
+        self.assertEqual(st_m, 200)
+        self.assertEqual(msg_res["conversation"]["turn_count"], 1)
+
+        # Simulate page refresh: POST /api/auth/session + GET /api/bootstrap with same cookie
+        st_ref, ref_sess = self.client.request("POST", "/api/auth/session", {}, cookie=cookie)
+        self.assertEqual(st_ref, 200)
+        self.assertFalse(ref_sess["is_new"])
+        self.assertEqual(ref_sess["user_id"], sess["user_id"])
+
+        st_b, boot = self.client.request("GET", "/api/bootstrap", cookie=cookie)
+        self.assertEqual(st_b, 200)
+        self.assertEqual(len(boot["characters"]), 1)
+        self.assertEqual(boot["characters"][0]["id"], cid)
+        self.assertEqual(len(boot["open_conversations"]), 1)
+        self.assertEqual(boot["open_conversations"][0]["turn_count"], 1)
+
+    def test_22_guest_checkout_pending_reuse_and_single_scenario_unlock(self):
+        """Verification #2a: Guest buys paid scenario without forced registration; pending reused; only bought scenario unlocks."""
+        _, _ = self.client.request("POST", "/api/auth/session", {})
+        cookie = self._extract_cookie()
+
+        # Save a character first to ensure original progress stays intact after checkout
+        _, ch = self.client.request("POST", "/api/characters", {"nickname": "原存档角色", "role": "总监"}, cookie=cookie)
+        cid = ch["character"]["id"]
+
+        # Create pending order for scenario_blame
+        st1, o1 = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_blame"}, cookie=cookie)
+        self.assertEqual(st1, 201)
+        out_no = o1["order"]["out_trade_no"]
+
+        # Clicking buy again while PENDING reuses exact same order (no duplicate pending orders!)
+        st2, o2 = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_blame"}, cookie=cookie)
+        self.assertEqual(st2, 201)
+        self.assertEqual(o2["order"]["out_trade_no"], out_no)
+        self.assertTrue(o2["order"].get("reused_pending"))
+
+        # Reconciling before payment confirmation MUST NOT unlock
+        st_rec0, rec0 = self.client.request("POST", f"/api/payments/orders/{out_no}/reconcile", {}, cookie=cookie)
+        self.assertEqual(st_rec0, 200)
+        self.assertFalse(rec0["unlocked"])
+
+        # Complete local mock payment -> unlocks ONLY blame (NOT client!)
+        st_pay, _ = self.client.request(
+            "POST", "/api/payments/mock/simulate", {"out_trade_no": out_no, "action": "success"}, cookie=cookie
+        )
+        self.assertEqual(st_pay, 200)
+
+        st_play_blame, _ = self.client.request("POST", "/api/sessions", {"scenario_id": "blame"}, cookie=cookie)
+        self.assertEqual(st_play_blame, 201)
+        st_play_client, _ = self.client.request("POST", "/api/sessions", {"scenario_id": "client"}, cookie=cookie)
+        self.assertEqual(st_play_client, 402)
+
+        # Original character still intact!
+        _, boot = self.client.request("GET", "/api/bootstrap", cookie=cookie)
+        self.assertEqual(boot["characters"][0]["id"], cid)
+
+    def test_23_clear_cookie_recover_guest_rotates_code_revokes_old_session_and_register_upgrade(self):
+        """Verification #2b: Save recovery code -> clear cookie -> recover -> old session/code invalidated -> register preserves ALL."""
+        _, g1 = self.client.request("POST", "/api/auth/session", {})
+        old_cookie = self._extract_cookie()
+
+        # Create character + buy scenario_blame as guest
+        _, ch = self.client.request("POST", "/api/characters", {"nickname": "跨浏览器找回角色", "role": "主管"}, cookie=old_cookie)
+        cid = ch["character"]["id"]
+        _, ord_res = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_blame"}, cookie=old_cookie)
+        out_no = ord_res["order"]["out_trade_no"]
+        self.client.request("POST", "/api/payments/mock/simulate", {"out_trade_no": out_no, "action": "success"}, cookie=old_cookie)
+
+        # Rotate & save recovery code
+        st_rot, rot = self.client.request("POST", "/api/auth/recovery-code/rotate", {}, cookie=old_cookie)
+        self.assertEqual(st_rot, 200)
+        saved_code = rot["recovery_code"]
+        self.assertTrue(saved_code.startswith("WC-"))
+
+        # Simulate clearing cookies -> new blank guest has NO characters and NO unlocked blame
+        _, g_fresh = self.client.request("POST", "/api/auth/session", {})
+        fresh_cookie = self._extract_cookie()
+        self.assertNotEqual(g_fresh["user_id"], g1["user_id"])
+        _, fresh_boot = self.client.request("GET", "/api/bootstrap", cookie=fresh_cookie)
+        self.assertEqual(len(fresh_boot["characters"]), 0)
+        self.assertEqual(fresh_boot["entitlements"]["unlocked_scenarios"], [])
+
+        # Recover using saved code
+        st_rec, rec = self.client.request("POST", "/api/auth/recover", {"recovery_code": saved_code}, cookie=fresh_cookie)
+        self.assertEqual(st_rec, 200)
+        self.assertEqual(rec["user_id"], g1["user_id"])
+        self.assertTrue(rec["old_sessions_revoked"])
+        new_code = rec["new_recovery_code"]
+        self.assertNotEqual(new_code, saved_code)
+        recovered_cookie = self._extract_cookie()
+
+        # Old cookie session is IMMEDIATELY revoked (401)!
+        st_old, _ = self.client.request("GET", "/api/bootstrap", cookie=old_cookie)
+        self.assertEqual(st_old, 401)
+        # Old recovery code is IMMEDIATELY invalid (404)!
+        st_reuse, _ = self.client.request("POST", "/api/auth/recover", {"recovery_code": saved_code})
+        self.assertEqual(st_reuse, 404)
+
+        # Recovered profile has exact same character, order, and unlocked scenario!
+        _, rec_boot = self.client.request("GET", "/api/bootstrap", cookie=recovered_cookie)
+        self.assertEqual(rec_boot["characters"][0]["id"], cid)
+        self.assertIn("blame", rec_boot["entitlements"]["unlocked_scenarios"])
+
+        # Now register from this recovered guest profile -> upgrades IN-PLACE preserving EVERYTHING!
+        st_reg, reg = self.client.request(
+            "POST",
+            "/api/auth/register",
+            {"username": "hero_upgrade_01", "password": "strong_password_99"},
+            cookie=recovered_cookie,
+        )
+        self.assertEqual(st_reg, 201)
+        self.assertTrue(reg["upgraded_from_guest"])
+        self.assertEqual(reg["user_id"], g1["user_id"])
+        self.assertFalse(reg["is_guest"])
+        reg_cookie = self._extract_cookie()
+
+        # Sign out -> Sign back in with username + password -> ALL data still intact!
+        st_out, _ = self.client.request("POST", "/api/auth/logout", {}, cookie=reg_cookie)
+        self.assertEqual(st_out, 200)
+        st_revoked, _ = self.client.request("GET", "/api/bootstrap", cookie=reg_cookie)
+        self.assertEqual(st_revoked, 401)
+
+        st_in, logged = self.client.request(
+            "POST", "/api/auth/login", {"username": "hero_upgrade_01", "password": "strong_password_99"}
+        )
+        self.assertEqual(st_in, 200)
+        self.assertEqual(logged["user_id"], g1["user_id"])
+        login_cookie = self._extract_cookie()
+
+        _, final_boot = self.client.request("GET", "/api/bootstrap", cookie=login_cookie)
+        self.assertEqual(final_boot["user"]["username"], "hero_upgrade_01")
+        self.assertEqual(final_boot["characters"][0]["id"], cid)
+        self.assertIn("blame", final_boot["entitlements"]["unlocked_scenarios"])
+
+    def test_24_registered_account_purchase_cancel_fail_duplicate_refund_and_isolation(self):
+        """Verification #3: Registered account signs in, tests cancel/fail/duplicate/refund + second identity isolation."""
+        st_r, _ = self.client.request(
+            "POST", "/api/auth/register", {"username": "reg_buyer_02", "password": "buyer_pass_123", "force_new": True}
+        )
+        self.assertEqual(st_r, 201)
+        c1 = self._extract_cookie()
+
+        # Second separate identity
+        st_r2, _ = self.client.request(
+            "POST", "/api/auth/register", {"username": "other_user_03", "password": "other_pass_123", "force_new": True}
+        )
+        self.assertEqual(st_r2, 201)
+        c2 = self._extract_cookie()
+
+        # 1. Cancel pending order -> zero entitlement
+        _, o_cancel = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_client"}, cookie=c1)
+        no_cancel = o_cancel["order"]["out_trade_no"]
+        # Second identity CANNOT cancel or reconcile User 1's order (403)
+        st_f1, _ = self.client.request("POST", f"/api/payments/orders/{no_cancel}/cancel", {}, cookie=c2)
+        self.assertEqual(st_f1, 403)
+        st_f2, _ = self.client.request("POST", f"/api/payments/orders/{no_cancel}/reconcile", {}, cookie=c2)
+        self.assertEqual(st_f2, 403)
+
+        st_c_ok, c_res = self.client.request("POST", f"/api/payments/orders/{no_cancel}/cancel", {}, cookie=c1)
+        self.assertEqual(st_c_ok, 200)
+        self.assertEqual(c_res["order"]["status"], "CANCELLED")
+
+        # 2. Failed payment -> zero entitlement
+        _, o_fail = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_client"}, cookie=c1)
+        self.client.request(
+            "POST", "/api/payments/mock/simulate", {"out_trade_no": o_fail["order"]["out_trade_no"], "action": "fail"}, cookie=c1
+        )
+        st_locked, _ = self.client.request("POST", "/api/sessions", {"scenario_id": "client"}, cookie=c1)
+        self.assertEqual(st_locked, 402)
+
+        # 3. Successful payment + duplicate webhook + duplicate reconcile -> unlocked once -> refund re-locks!
+        _, o_ok = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_client"}, cookie=c1)
+        no_ok = o_ok["order"]["out_trade_no"]
+        st_ok, pay_res = self.client.request(
+            "POST", "/api/payments/mock/simulate", {"out_trade_no": no_ok, "action": "success"}, cookie=c1
+        )
+        self.assertEqual(st_ok, 200)
+        _, dup_res = self.client.request("POST", "/api/payments/webhook", pay_res["mock_event"])
+        self.assertTrue(dup_res["duplicate"])
+        _, rec_res = self.client.request("POST", f"/api/payments/orders/{no_ok}/reconcile", {}, cookie=c1)
+        self.assertTrue(rec_res["unlocked"])
+
+        # Refund by User 2 blocked (403); Refund by User 1 revokes entitlement & re-locks!
+        st_ref_f, _ = self.client.request("POST", f"/api/payments/orders/{no_ok}/refund", {}, cookie=c2)
+        self.assertEqual(st_ref_f, 403)
+        st_ref_ok, _ = self.client.request("POST", f"/api/payments/orders/{no_ok}/refund", {}, cookie=c1)
+        self.assertEqual(st_ref_ok, 200)
+        st_relock, _ = self.client.request("POST", "/api/sessions", {"scenario_id": "client"}, cookie=c1)
+        self.assertEqual(st_relock, 402)
+
+    def test_25_sandbox_and_prod_independent_config_and_no_secret_leaks(self):
+        """Verify sandbox keys never configure production, PEM normalizer works, and API never leaks secrets."""
+        from payment_module.providers.vibe_pay_provider import _normalize_pem
+
+        pem = _normalize_pem("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A", "public")
+        self.assertTrue(pem.startswith("-----BEGIN PUBLIC KEY-----"))
+
+        old_sb = os.environ.get("ALIPAY_SANDBOX_APP_ID")
+        try:
+            os.environ["ALIPAY_SANDBOX_APP_ID"] = "sandbox_only_app_id"
+            prod_p = AlipayVibePayProvider(environment=PaymentEnvironment.PRODUCTION)
+            self.assertEqual(prod_p.app_id, "")
+            self.assertFalse(prod_p.is_configured())
+        finally:
+            if old_sb is None:
+                os.environ.pop("ALIPAY_SANDBOX_APP_ID", None)
+            else:
+                os.environ["ALIPAY_SANDBOX_APP_ID"] = old_sb
+
+        # Ensure /api/bootstrap & /api/health NEVER leak password_hash or recovery_code_hash
+        _, _ = self.client.request("POST", "/api/auth/session", {})
+        c = self._extract_cookie()
+        _, boot = self.client.request("GET", "/api/bootstrap", cookie=c)
+        raw = json.dumps(boot, ensure_ascii=False)
+        self.assertNotIn("password_hash", raw)
+        self.assertNotIn("recovery_code_hash", raw)
+        self.assertNotIn("WC-", raw)
 
 
 if __name__ == "__main__":

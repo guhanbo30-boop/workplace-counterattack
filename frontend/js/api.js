@@ -1,23 +1,14 @@
 /**
- * REST API client with automatic session token management.
+ * REST API client using server-issued HttpOnly Cookie (`wc_session`) authentication.
+ * - Never persists session tokens or recovery codes in localStorage!
+ * - Clearing browser cookies cleanly resets the guest session.
+ * - Preserves full compatibility with cross-origin checkout redirects (SameSite=Lax).
  */
-
-const TOKEN_KEY = "wc_session_token_v1";
-const RECOVERY_KEY = "wc_recovery_code_v1";
 
 export class ApiClient {
   constructor() {
-    this.token = localStorage.getItem(TOKEN_KEY) || "";
-    this.recoveryCode = localStorage.getItem(RECOVERY_KEY) || "";
-  }
-
-  setSession(token, recoveryCode = null) {
-    this.token = token;
-    localStorage.setItem(TOKEN_KEY, token);
-    if (recoveryCode) {
-      this.recoveryCode = recoveryCode;
-      localStorage.setItem(RECOVERY_KEY, recoveryCode);
-    }
+    // Ephemeral in-memory only (cleared on reload; never persisted to localStorage)
+    this.lastOneTimeRecoveryCode = "";
   }
 
   async request(path, options = {}) {
@@ -25,11 +16,9 @@ export class ApiClient {
       "Content-Type": "application/json",
       ...(options.headers || {}),
     };
-    if (this.token) {
-      headers["Authorization"] = `Bearer ${this.token}`;
-    }
     const res = await fetch(path, {
       ...options,
+      credentials: "same-origin",
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
@@ -44,12 +33,50 @@ export class ApiClient {
     return data;
   }
 
+  // === Auth, Guest Session, Registration & Rotating Recovery ===
+
   async initSession() {
     const data = await this.request("/api/auth/session", {
       method: "POST",
-      body: { session_token: this.token },
+      body: {},
     });
-    this.setSession(data.session_token, data.recovery_code || null);
+    if (data.is_new && data.recovery_code) {
+      this.lastOneTimeRecoveryCode = data.recovery_code;
+    }
+    return data;
+  }
+
+  async registerAccount(username, password, displayName = "") {
+    return this.request("/api/auth/register", {
+      method: "POST",
+      body: { username, password, display_name: displayName },
+    });
+  }
+
+  async loginAccount(username, password) {
+    this.lastOneTimeRecoveryCode = "";
+    return this.request("/api/auth/login", {
+      method: "POST",
+      body: { username, password },
+    });
+  }
+
+  async logout() {
+    this.lastOneTimeRecoveryCode = "";
+    return this.request("/api/auth/logout", {
+      method: "POST",
+      body: {},
+    });
+  }
+
+  async rotateRecoveryCode() {
+    const data = await this.request("/api/auth/recovery-code/rotate", {
+      method: "POST",
+      body: {},
+    });
+    if (data.recovery_code) {
+      this.lastOneTimeRecoveryCode = data.recovery_code;
+    }
     return data;
   }
 
@@ -58,7 +85,9 @@ export class ApiClient {
       method: "POST",
       body: { recovery_code: code },
     });
-    this.setSession(data.session_token, code.trim().toUpperCase());
+    if (data.new_recovery_code) {
+      this.lastOneTimeRecoveryCode = data.new_recovery_code;
+    }
     return data;
   }
 
@@ -72,6 +101,8 @@ export class ApiClient {
   async bootstrap() {
     return this.request("/api/bootstrap");
   }
+
+  // === Challenge Scenarios (v1.0 preserved) ===
 
   async startSession(scenarioId, difficulty = "normal") {
     return this.request("/api/sessions", {
@@ -107,6 +138,8 @@ export class ApiClient {
     });
   }
 
+  // === Payments & Server-Side Reconciliation ===
+
   async createOrder(productId, idempotencyKey = null) {
     return this.request("/api/payments/orders", {
       method: "POST",
@@ -116,6 +149,20 @@ export class ApiClient {
 
   async listOrders() {
     return this.request("/api/payments/orders");
+  }
+
+  async reconcileOrder(outTradeNo) {
+    return this.request(`/api/payments/orders/${outTradeNo}/reconcile`, {
+      method: "POST",
+      body: {},
+    });
+  }
+
+  async cancelOrder(outTradeNo) {
+    return this.request(`/api/payments/orders/${outTradeNo}/cancel`, {
+      method: "POST",
+      body: {},
+    });
   }
 
   async simulateMockPayment(outTradeNo, action = "success") {
@@ -132,7 +179,7 @@ export class ApiClient {
     });
   }
 
-  async refundOrder(outTradeNo, reason = "玩家测试退款") {
+  async refundOrder(outTradeNo, reason = "玩家申请退款") {
     return this.request(`/api/payments/orders/${outTradeNo}/refund`, {
       method: "POST",
       body: { reason },

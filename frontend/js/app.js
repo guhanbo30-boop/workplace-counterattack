@@ -170,6 +170,7 @@ async function refreshBootstrap() {
   const data = await api.bootstrap();
   state.bootstrap = data;
   renderEnvRibbon();
+  renderAccountStatusBar();
   livingCtrl.renderHome();
   renderMenuScenarios();
   renderStoreModal();
@@ -177,6 +178,51 @@ async function refreshBootstrap() {
   syncSettingsPanel();
   studioCtrl.init(data.personality_presets, data.entitlements.has_char_expansion);
   $("menu-player-greeting").textContent = `挑战者：${data.user.display_name} · 胜率 ${data.stats.win_rate}%`;
+}
+
+function renderAccountStatusBar() {
+  const user = state.bootstrap?.user;
+  if (!user) return;
+  const pill = $("home-account-pill");
+  const label = $("home-account-label");
+  const isReg = !user.is_guest && Boolean(user.username);
+
+  if (pill) pill.classList.toggle("registered", isReg);
+  if (label) {
+    label.textContent = isReg
+      ? `已登录账号：${user.username}（${user.display_name}）`
+      : `游客试玩档案：${user.display_name}（无需登录即可游玩与购买）`;
+  }
+  $("btn-open-login")?.classList.toggle("hidden", isReg);
+  $("btn-open-register")?.classList.toggle("hidden", isReg);
+  $("btn-open-recover")?.classList.toggle("hidden", isReg);
+  $("btn-account-manage")?.classList.toggle("hidden", !isReg);
+  $("btn-home-logout")?.classList.toggle("hidden", !isReg);
+
+  // Sync Account Portal header & register callout
+  const curBox = $("account-modal-current");
+  if (curBox) {
+    curBox.innerHTML = isReg
+      ? `✅ 当前已登录正式游戏账号：<strong>${user.username}</strong>（昵称：${user.display_name}）。您可随时退出登录或更换恢复码。`
+      : `👤 当前为<strong>游客试玩档案</strong>（${user.display_name}）。无需登录即可直接游玩和下单；注册将完整保留现有角色、对话、订单与已解锁剧本。`;
+  }
+  $("register-guest-keep-banner")?.classList.toggle("hidden", isReg);
+  $("store-guest-guard")?.classList.toggle("hidden", isReg);
+}
+
+function openAccountPortal(tab = "login") {
+  renderAccountStatusBar();
+  switchAccountTab(tab);
+  openModal("modal-account");
+}
+
+function switchAccountTab(tab) {
+  document.querySelectorAll("[data-auth-tab]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.authTab === tab)
+  );
+  $("form-auth-login")?.classList.toggle("hidden", tab !== "login");
+  $("form-auth-register")?.classList.toggle("hidden", tab !== "register");
+  $("panel-auth-recover")?.classList.toggle("hidden", tab !== "recover");
 }
 
 function renderEnvRibbon() {
@@ -943,10 +989,100 @@ async function handleCreateOrder(productId) {
     $("live-cashier-controls").classList.toggle("hidden", order.is_mock);
     $("btn-mock-replay-dup").classList.add("hidden");
 
+    if (order.reused_pending) {
+      showToast(`已复用未支付的待支付订单 ${order.out_trade_no}，避免重复下单。`, "info");
+    }
+
     if (!order.is_mock && order.checkout_url) {
       $("live-checkout-link").href = order.checkout_url;
     }
     await refreshOrderHistory();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleReconcileOrder(outTradeNo, showReturnBanner = false) {
+  const banner = $("payment-return-banner");
+  if (showReturnBanner && banner) {
+    banner.classList.remove("hidden");
+    $("payment-return-title").textContent = "🔄 已从收银台返回，正在向服务端查单确认……";
+    $("payment-return-desc").textContent = `正在核验订单 ${outTradeNo} 的真实支付状态（绝不凭页面跳转直接解锁）。`;
+    $("payment-return-actions").innerHTML = "";
+  }
+  try {
+    const res = await api.reconcileOrder(outTradeNo);
+    const ord = res.order;
+    $("checkout-audit-log").textContent = JSON.stringify(res, null, 2);
+    await refreshBootstrap();
+
+    if (showReturnBanner && banner) {
+      banner.classList.remove("hidden");
+      if (res.unlocked) {
+        $("payment-return-title").textContent = `✅ 服务端已确认支付！已解锁：${ord.product_name}`;
+        $("payment-return-desc").textContent = "对应权益已永久绑定至您当前的游戏档案，您可以直接返回游戏体验！";
+        $("payment-return-actions").innerHTML = `
+          <button class="btn-primary" id="btn-ret-play-now">🎮 返回游戏开始体验</button>
+          <button class="btn-secondary" id="btn-ret-save-rec">🛟 生成游客恢复码保护存档</button>`;
+        $("btn-ret-play-now")?.addEventListener("click", () => {
+          closeModal("modal-store");
+          if (ord.product_id === "scenario_blame") {
+            state.selectedScenarioId = "blame";
+            renderMenuScenarios();
+            switchScreen("screen-menu", "UNLOCKED SCENARIO");
+          } else if (ord.product_id === "scenario_client") {
+            state.selectedScenarioId = "client";
+            renderMenuScenarios();
+            switchScreen("screen-menu", "UNLOCKED SCENARIO");
+          }
+        });
+        $("btn-ret-save-rec")?.addEventListener("click", () => handleRotateRecoveryInStore());
+      } else {
+        $("payment-return-title").textContent = `⏳ 订单状态：${ord.status}（尚未扣款 / 未发放权益）`;
+        $("payment-return-desc").textContent = res.message || "如您已在支付宝完成付款但状态尚未同步，请点击重新查单；如已放弃付款可取消此待支付订单。";
+        $("payment-return-actions").innerHTML = `
+          <button class="btn-primary" id="btn-ret-recheck">🔄 重新服务端查单</button>
+          ${ord.checkout_url ? `<a class="btn-secondary" href="${ord.checkout_url}" target="_blank" rel="noopener" style="text-decoration:none">💳 继续前往收银台</a>` : ""}
+          ${ord.status === "PENDING" ? `<button class="mini-btn danger" id="btn-ret-cancel">取消待支付订单</button>` : ""}
+          <button class="btn-secondary" id="btn-ret-back-game">← 返回游戏继续试玩</button>`;
+        $("btn-ret-recheck")?.addEventListener("click", () => handleReconcileOrder(outTradeNo, true));
+        $("btn-ret-cancel")?.addEventListener("click", () => handleCancelPendingOrder(outTradeNo));
+        $("btn-ret-back-game")?.addEventListener("click", () => closeModal("modal-store"));
+      }
+    } else {
+      showToast(res.message, res.unlocked ? "success" : "info");
+    }
+    if (res.unlocked) {
+      audio.playSfx("payment_success");
+    }
+  } catch (err) {
+    if (showReturnBanner && banner) {
+      $("payment-return-title").textContent = "⚠️ 支付核验未通过";
+      $("payment-return-desc").textContent = err.message;
+    }
+    showToast(err.message, "error");
+  }
+}
+
+async function handleCancelPendingOrder(outTradeNo) {
+  try {
+    await api.cancelOrder(outTradeNo);
+    audio.playSfx("bad_move");
+    showToast("待支付订单已取消，未发放任何权益。", "info");
+    $("payment-return-banner")?.classList.add("hidden");
+    await refreshBootstrap();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleRotateRecoveryInStore() {
+  try {
+    const res = await api.rotateRecoveryCode();
+    $("store-recovery-display")?.classList.remove("hidden");
+    $("store-recovery-code-val").textContent = res.recovery_code;
+    showToast("已生成新私密恢复码（仅展示本次），请立即复制保存！", "success");
+    await refreshBootstrap();
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1018,14 +1154,28 @@ async function refreshOrderHistory() {
           <span class="env-pill ${o.status === "PAID" ? "live" : "demo"}" style="margin-left:6px">${o.status}</span>
           <span style="font-size:11px;color:#94a3b8;margin-left:6px">[${o.environment}]</span>
         </div>
-        ${
-          o.status === "PAID"
-            ? `<button class="btn-secondary btn-refund-order" data-order-no="${o.out_trade_no}" style="padding:4px 10px;font-size:11.5px">模拟退款并回收权益</button>`
-            : ""
-        }
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${
+            o.status === "PENDING"
+              ? `<button class="btn-secondary btn-reconcile-order" data-order-no="${o.out_trade_no}" style="padding:4px 10px;font-size:11.5px">🔄 核验状态</button>
+                 <button class="mini-btn danger btn-cancel-order" data-order-no="${o.out_trade_no}" style="padding:4px 10px;font-size:11.5px">取消订单</button>`
+              : ""
+          }
+          ${
+            o.status === "PAID"
+              ? `<button class="btn-secondary btn-refund-order" data-order-no="${o.out_trade_no}" style="padding:4px 10px;font-size:11.5px">退款并回收权益</button>`
+              : ""
+          }
+        </div>
       </div>`
       )
       .join("");
+    list.querySelectorAll(".btn-reconcile-order").forEach((btn) => {
+      btn.addEventListener("click", () => handleReconcileOrder(btn.dataset.orderNo, true));
+    });
+    list.querySelectorAll(".btn-cancel-order").forEach((btn) => {
+      btn.addEventListener("click", () => handleCancelPendingOrder(btn.dataset.orderNo));
+    });
     list.querySelectorAll(".btn-refund-order").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
@@ -1101,7 +1251,43 @@ function syncSettingsPanel() {
   $("set-anim-speed").value = String(state.prefs.animScale);
   $("set-reduced-motion").checked = Boolean(state.prefs.reducedMotion);
   $("set-display-name").value = state.bootstrap?.user?.display_name || "职场挑战者";
-  $("set-recovery-code").textContent = api.recoveryCode || "（仅在首次创建账号时显示，请妥善保存）";
+  const u = state.bootstrap?.user;
+  if ($("set-identity-summary") && u) {
+    $("set-identity-summary").textContent = !u.is_guest && u.username
+      ? `当前身份：正式注册账号「${u.username}」（已支持跨设备密码登录）`
+      : `当前身份：游客档案「${u.display_name}」（可随时生成恢复码或升级注册保留存档）`;
+  }
+}
+
+async function handleUrlShortcuts() {
+  const params = new URLSearchParams(window.location.search);
+  const storeParam = params.get("store");
+  const authParam = params.get("auth");
+  const payReturn = params.get("payment_return");
+  const outTradeNo = params.get("out_trade_no");
+
+  if (payReturn === "1") {
+    renderStoreModal();
+    openModal("modal-store");
+    if (outTradeNo) {
+      await handleReconcileOrder(outTradeNo, true);
+    } else {
+      const { orders } = await api.listOrders().catch(() => ({ orders: [] }));
+      const latestPending = (orders || []).find((o) => o.status === "PENDING") || orders?.[0];
+      if (latestPending) {
+        await handleReconcileOrder(latestPending.out_trade_no, true);
+      }
+    }
+    return;
+  }
+  if (storeParam === "1") {
+    renderStoreModal();
+    openModal("modal-store");
+    return;
+  }
+  if (authParam && ["login", "register", "recover"].includes(authParam)) {
+    openAccountPortal(authParam);
+  }
 }
 
 function handleChallengeUrlParams() {
@@ -1303,6 +1489,150 @@ function bindEvents() {
     }
   });
 
+  // Prominent Account Portal & Logout buttons
+  $("btn-open-login")?.addEventListener("click", () => openAccountPortal("login"));
+  $("btn-open-register")?.addEventListener("click", () => openAccountPortal("register"));
+  $("btn-open-recover")?.addEventListener("click", () => openAccountPortal("recover"));
+  $("btn-account-manage")?.addEventListener("click", () => openAccountPortal("recover"));
+  $("btn-settings-open-account")?.addEventListener("click", () => {
+    closeModal("modal-settings");
+    openAccountPortal("login");
+  });
+
+  $("btn-home-logout")?.addEventListener("click", async () => {
+    try {
+      await api.logout();
+      await api.initSession();
+      await refreshBootstrap();
+      showToast("已退出登录，当前切换为全新游客试玩档案。", "info");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      audio.playSfx("click");
+      switchAccountTab(btn.dataset.authTab);
+    });
+  });
+
+  $("form-auth-login")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const u = $("auth-login-user").value.trim();
+    const p = $("auth-login-pass").value;
+    try {
+      await api.loginAccount(u, p);
+      $("auth-login-pass").value = "";
+      closeModal("modal-account");
+      await refreshBootstrap();
+      audio.playSfx("unlock");
+      showToast(`欢迎回来，${u}！已载入您的全部角色、对局与权益。`, "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("form-auth-register")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const u = $("auth-reg-user").value.trim();
+    const p1 = $("auth-reg-pass").value;
+    const p2 = $("auth-reg-pass2").value;
+    if (p1 !== p2) {
+      showToast("两次输入的密码不一致，请核对。", "error");
+      return;
+    }
+    try {
+      const res = await api.registerAccount(u, p1, u);
+      $("auth-reg-pass").value = "";
+      $("auth-reg-pass2").value = "";
+      closeModal("modal-account");
+      await refreshBootstrap();
+      audio.playSfx("unlock");
+      showToast(
+        res.upgraded_from_guest
+          ? `注册成功！原游客档案中的角色、对局与订单已全部保留至账号「${u}」！`
+          : `账号「${u}」注册成功并已自动登录！`,
+        "success"
+      );
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("form-auth-recover")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = $("auth-recover-code").value.trim();
+    if (!code) return;
+    try {
+      const res = await api.recoverAccount(code);
+      $("auth-recover-code").value = "";
+      $("account-new-recovery-box")?.classList.remove("hidden");
+      $("account-new-recovery-msg").textContent = "✅ 档案已找回！旧会话已注销、旧码已失效，请立即保存这枚新恢复码：";
+      $("account-new-recovery-val").textContent = res.new_recovery_code;
+      await refreshBootstrap();
+      audio.playSfx("unlock");
+      showToast("原游客档案、角色、订单与权益已找回！请保存新恢复码。", "success");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("btn-account-gen-recovery")?.addEventListener("click", async () => {
+    try {
+      const res = await api.rotateRecoveryCode();
+      $("account-new-recovery-box")?.classList.remove("hidden");
+      $("account-new-recovery-msg").textContent = "🔑 新私密恢复码已签发（仅展示本次，旧码已作废）：";
+      $("account-new-recovery-val").textContent = res.recovery_code;
+      showToast("已生成新恢复码，请立即复制保存！", "success");
+      await refreshBootstrap();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("btn-copy-account-recovery")?.addEventListener("click", async () => {
+    const val = $("account-new-recovery-val")?.textContent?.trim();
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast("新恢复码已复制到剪贴板，请粘到备忘录妥善保存！", "success");
+    } catch (_) {
+      showToast("请手动选中上方恢复码复制保存。", "info");
+    }
+  });
+
+  // Store Guest Recovery & Live Checkout Controls
+  $("btn-store-gen-recovery")?.addEventListener("click", handleRotateRecoveryInStore);
+  $("btn-store-upgrade-reg")?.addEventListener("click", () => {
+    closeModal("modal-store");
+    openAccountPortal("register");
+  });
+  $("btn-store-open-recover")?.addEventListener("click", () => {
+    closeModal("modal-store");
+    openAccountPortal("recover");
+  });
+  $("btn-copy-store-recovery")?.addEventListener("click", async () => {
+    const val = $("store-recovery-code-val")?.textContent?.trim();
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast("私密恢复码已复制！", "success");
+    } catch (_) {
+      showToast("请手动复制上方恢复码。", "info");
+    }
+  });
+  $("btn-hide-store-recovery")?.addEventListener("click", () => {
+    $("store-recovery-display")?.classList.add("hidden");
+    $("store-recovery-code-val").textContent = "";
+  });
+  $("btn-live-reconcile")?.addEventListener("click", () => {
+    if (state.activeCheckoutOrder) handleReconcileOrder(state.activeCheckoutOrder.out_trade_no, true);
+  });
+  $("btn-live-cancel")?.addEventListener("click", () => {
+    if (state.activeCheckoutOrder) handleCancelPendingOrder(state.activeCheckoutOrder.out_trade_no);
+  });
+
   // Mock Cashier Security Test Actions
   $("btn-mock-pay-ok").addEventListener("click", () => runMockAction("success"));
   $("btn-mock-pay-fail").addEventListener("click", () => runMockAction("fail"));
@@ -1318,6 +1648,7 @@ function bindEvents() {
   $("set-muted").addEventListener("change", (e) => {
     audio.setMuted(e.target.checked);
     $("btn-quick-mute").textContent = e.target.checked ? "🔇" : "🔊";
+    if ($("btn-home-mute")) $("btn-home-mute").textContent = e.target.checked ? "🔇" : "🔊";
   });
   $("set-anim-speed").addEventListener("change", (e) => {
     state.prefs.animScale = Number(e.target.value);
@@ -1340,17 +1671,24 @@ function bindEvents() {
     }
   });
 
-  $("btn-do-recover").addEventListener("click", async () => {
-    const code = $("set-recover-input").value.trim();
-    if (!code) return;
+  $("btn-settings-rotate-code")?.addEventListener("click", async () => {
     try {
-      await api.recoverAccount(code);
-      $("set-recover-input").value = "";
-      showToast("账号与历史付费权益已成功恢复！", "success");
-      await refreshBootstrap();
+      const res = await api.rotateRecoveryCode();
+      $("settings-recovery-box")?.classList.remove("hidden");
+      $("set-recovery-code").textContent = res.recovery_code;
+      showToast("新恢复码已签发，旧恢复码立即失效，请保存！", "success");
     } catch (err) {
       showToast(err.message, "error");
     }
+  });
+
+  $("btn-copy-set-recovery")?.addEventListener("click", async () => {
+    const val = $("set-recovery-code")?.textContent?.trim();
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast("恢复码已复制到剪贴板！", "success");
+    } catch (_) {}
   });
 }
 
@@ -1364,6 +1702,7 @@ async function boot() {
     await api.initSession();
     await refreshBootstrap();
     handleChallengeUrlParams();
+    await handleUrlShortcuts();
     await livingCtrl.checkImportCharParam();
   } catch (err) {
     showToast(`初始化失败: ${err.message}`, "error");

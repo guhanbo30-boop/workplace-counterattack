@@ -241,7 +241,7 @@ export class LivingUIController {
               <span>最近：${lastDate}</span>
             </div>
             <div class="char-card-actions">
-              <button class="btn-primary" style="padding:6px 12px;font-size:12px;flex:1" data-act="continue" data-cid="${c.id}">💬 继续对话</button>
+              <button class="btn-primary" style="padding:8px 12px;font-size:12.5px;flex:1 0 100%;white-space:nowrap" data-act="continue" data-cid="${c.id}">💬 继续对话</button>
               <button class="mini-btn" data-act="fresh" data-cid="${c.id}" title="开启全新对话">新对话</button>
               <button class="mini-btn" data-act="edit" data-cid="${c.id}">编辑</button>
               <button class="mini-btn" data-act="dup" data-cid="${c.id}">复制</button>
