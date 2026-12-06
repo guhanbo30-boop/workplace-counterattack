@@ -25,7 +25,6 @@ COPY frontend /app/frontend
 COPY game_engine /app/game_engine
 COPY image_module /app/image_module
 COPY payment_module /app/payment_module
-COPY .env.example /app/.env.example
 
 RUN mkdir -p /app/data/generated_portraits \
     && useradd -m -u 10001 appuser \
