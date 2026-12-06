@@ -301,6 +301,38 @@ class AlipayVibePayProvider(PaymentProvider):
             raw_payload=payload,
         )
 
+    @staticmethod
+    def _extract_response_node_json(raw_text: str, response_key: str) -> Optional[str]:
+        """Extract the exact raw JSON object substring for an Alipay gateway response node."""
+        marker = f'"{response_key}":'
+        start_idx = raw_text.find(marker)
+        if start_idx == -1:
+            return None
+        obj_start = raw_text.find("{", start_idx + len(marker))
+        if obj_start == -1:
+            return None
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(obj_start, len(raw_text)):
+            ch = raw_text[i]
+            if esc:
+                esc = False
+                continue
+            if ch == "\\":
+                esc = True
+                continue
+            if ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        return raw_text[obj_start : i + 1]
+        return None
+
     def query_order_status(self, out_trade_no: str) -> Optional[PaymentVerificationResult]:
         """
         Authenticated server-side order reconciliation (`alipay.trade.query`).
@@ -320,35 +352,8 @@ class AlipayVibePayProvider(PaymentProvider):
             return None
 
         # Verify Alipay's RSA2 signature over the exact response node substring
-        marker = '"alipay_trade_query_response":'
-        start_idx = raw_text.find(marker)
-        sig_verified = False
-        if start_idx != -1 and sign:
-            obj_start = raw_text.find("{", start_idx + len(marker))
-            depth = 0
-            in_str = False
-            esc = False
-            obj_end = -1
-            for i in range(obj_start, len(raw_text)):
-                ch = raw_text[i]
-                if esc:
-                    esc = False
-                    continue
-                if ch == "\\":
-                    esc = True
-                    continue
-                if ch == '"':
-                    in_str = not in_str
-                elif not in_str:
-                    if ch == "{":
-                        depth += 1
-                    elif ch == "}":
-                        depth -= 1
-                        if depth == 0:
-                            obj_end = i + 1
-                            break
-            if obj_end > obj_start:
-                sig_verified = self._verify_rsa2(raw_text[obj_start:obj_end], sign)
+        raw_node = self._extract_response_node_json(raw_text, "alipay_trade_query_response")
+        sig_verified = bool(raw_node and sign and self._verify_rsa2(raw_node, sign))
 
         if not sig_verified:
             return PaymentVerificationResult(
@@ -411,8 +416,36 @@ class AlipayVibePayProvider(PaymentProvider):
             with httpx.Client(timeout=15.0) as client:
                 resp = client.post(self.gateway_url, data=params)
                 resp.raise_for_status()
+                raw_text = resp.text
                 body = resp.json()
-            node = body.get("alipay_trade_refund_response", {})
+            node = body.get("alipay_trade_refund_response")
+            sign = str(body.get("sign", ""))
+            if not isinstance(node, dict):
+                return {
+                    "success": False,
+                    "environment": self._env.value,
+                    "out_trade_no": out_trade_no,
+                    "provider_trade_no": provider_trade_no,
+                    "reason": "Missing alipay_trade_refund_response node",
+                }
+            raw_node = self._extract_response_node_json(raw_text, "alipay_trade_refund_response")
+            if not (raw_node and sign and self._verify_rsa2(raw_node, sign)):
+                return {
+                    "success": False,
+                    "environment": self._env.value,
+                    "out_trade_no": out_trade_no,
+                    "provider_trade_no": str(node.get("trade_no", provider_trade_no)),
+                    "reason": "Alipay trade.refund response RSA2 signature verification failed",
+                }
+            resp_out_trade_no = str(node.get("out_trade_no", ""))
+            if resp_out_trade_no and resp_out_trade_no != out_trade_no:
+                return {
+                    "success": False,
+                    "environment": self._env.value,
+                    "out_trade_no": out_trade_no,
+                    "provider_trade_no": str(node.get("trade_no", provider_trade_no)),
+                    "reason": "Alipay refund response out_trade_no mismatch",
+                }
             ok = node.get("code") == "10000" and node.get("fund_change") == "Y"
             return {
                 "success": ok,

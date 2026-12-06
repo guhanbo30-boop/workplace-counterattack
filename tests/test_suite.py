@@ -36,7 +36,16 @@ class InProcessClient:
     def __init__(self, ctx: AppContext):
         self.handler_cls = make_handler(ctx)
 
-    def request(self, method: str, path: str, body=None, token: str = "", cookie: str = "", content_type: str = "application/json"):
+    def request(
+        self,
+        method: str,
+        path: str,
+        body=None,
+        token: str = "",
+        cookie: str = "",
+        content_type: str = "application/json",
+        extra_headers: dict | None = None,
+    ):
         if body is None:
             raw_body = b""
         elif isinstance(body, (bytes, bytearray)):
@@ -55,6 +64,9 @@ class InProcessClient:
             headers.append(f"Authorization: Bearer {token}")
         if cookie:
             headers.append(f"Cookie: {cookie}")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                headers.append(f"{k}: {v}")
         raw_req = ("\r\n".join(headers) + "\r\n\r\n").encode("utf-8") + raw_body
 
         rfile = io.BytesIO(raw_req)
@@ -387,7 +399,15 @@ class WorkplaceCounterattackTestSuite(unittest.TestCase):
             MockPaymentProvider(environment=PaymentEnvironment.PRODUCTION, webhook_secret="x")
 
         prod_db = Path(self.tmpdir.name) / "prod_test.db"
-        prod_ctx = AppContext(db_path=prod_db, payment_env="production")
+        old_app_sec = os.environ.get("APP_SERVER_SECRET")
+        try:
+            os.environ["APP_SERVER_SECRET"] = "test_strong_prod_secret_9f8e7d6c5b4a3210"
+            prod_ctx = AppContext(db_path=prod_db, payment_env="production")
+        finally:
+            if old_app_sec is None:
+                os.environ.pop("APP_SERVER_SECRET", None)
+            else:
+                os.environ["APP_SERVER_SECRET"] = old_app_sec
         prod_client = InProcessClient(prod_ctx)
 
         st_h, h = prod_client.request("GET", "/api/health")
@@ -1011,6 +1031,165 @@ class WorkplaceCounterattackTestSuite(unittest.TestCase):
         self.assertNotIn("password_hash", raw)
         self.assertNotIn("recovery_code_hash", raw)
         self.assertNotIn("WC-", raw)
+
+    def test_26_public_https_origin_and_secure_cookie(self):
+        """Verify PUBLIC_BASE_URL & X-Forwarded-Proto produce https callbacks and Secure cookies."""
+        # Local HTTP omits Secure
+        st_local, _ = self.client.request("POST", "/api/auth/session", {})
+        self.assertEqual(st_local, 201)
+        self.assertNotIn("Secure", self.client.last_headers.get("set-cookie", ""))
+
+        # X-Forwarded-Proto: https enables Secure cookie and https checkout return_url
+        st_xfp, u_xfp = self.client.request(
+            "POST",
+            "/api/auth/session",
+            {},
+            extra_headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "game.example.com"},
+        )
+        self.assertEqual(st_xfp, 201)
+        self.assertIn("; Secure", self.client.last_headers.get("set-cookie", ""))
+        c_xfp = self._extract_cookie()
+
+        # PUBLIC_BASE_URL overrides origin cleanly for return_url/notify_url & Secure cookie
+        old_pub = os.environ.get("PUBLIC_BASE_URL")
+        try:
+            os.environ["PUBLIC_BASE_URL"] = "https://play.workplace-counterattack.example/"
+            st_h, h = self.client.request("GET", "/api/health")
+            self.assertEqual(st_h, 200)
+            self.assertTrue(h["public_base_url_configured"])
+
+            st_o, o = self.client.request("POST", "/api/payments/orders", {"product_id": "scenario_blame"}, cookie=c_xfp)
+            self.assertEqual(st_o, 201)
+            cp = o["order"]["checkout_payload"]
+            self.assertEqual(cp["return_url"], "https://play.workplace-counterattack.example/?payment_return=1")
+            self.assertEqual(cp["notify_url"], "https://play.workplace-counterattack.example/api/payments/webhook")
+        finally:
+            if old_pub is None:
+                os.environ.pop("PUBLIC_BASE_URL", None)
+            else:
+                os.environ["PUBLIC_BASE_URL"] = old_pub
+
+    def test_27_public_deployment_secret_guardrail(self):
+        """Verify PUBLIC_BASE_URL and production mode reject weak/missing APP_SERVER_SECRET."""
+        old_pub = os.environ.get("PUBLIC_BASE_URL")
+        old_app = os.environ.get("APP_SERVER_SECRET")
+        old_mock = os.environ.get("MOCK_PAYMENT_WEBHOOK_SECRET")
+        try:
+            os.environ["PUBLIC_BASE_URL"] = "https://demo.example.com"
+            os.environ.pop("APP_SERVER_SECRET", None)
+            os.environ.pop("MOCK_PAYMENT_WEBHOOK_SECRET", None)
+            with self.assertRaises(RuntimeError):
+                AppContext(db_path=Path(self.tmpdir.name) / "guard_fail_1.db", payment_env="mock")
+
+            os.environ["APP_SERVER_SECRET"] = "strong_public_server_secret_0123456789abcdef"
+            os.environ["MOCK_PAYMENT_WEBHOOK_SECRET"] = "replace-with-local-mock-hmac-secret"
+            with self.assertRaises(RuntimeError):
+                AppContext(db_path=Path(self.tmpdir.name) / "guard_fail_2.db", payment_env="mock")
+
+            os.environ["MOCK_PAYMENT_WEBHOOK_SECRET"] = "strong_public_mock_secret_0123456789abcdef"
+            ok_ctx = AppContext(db_path=Path(self.tmpdir.name) / "guard_ok.db", payment_env="mock")
+            self.assertIsNotNone(ok_ctx)
+        finally:
+            for key, prev in (
+                ("PUBLIC_BASE_URL", old_pub),
+                ("APP_SERVER_SECRET", old_app),
+                ("MOCK_PAYMENT_WEBHOOK_SECRET", old_mock),
+            ):
+                if prev is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = prev
+
+    def test_28_alipay_refund_response_rsa2_verification(self):
+        """Verify alipay.trade.refund enforces RSA2 response signature & out_trade_no match."""
+        import subprocess
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as key_dir:
+            priv_path = Path(key_dir) / "test_priv.pem"
+            pub_path = Path(key_dir) / "test_pub.pem"
+            subprocess.run(
+                ["openssl", "genrsa", "-out", str(priv_path), "2048"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["openssl", "rsa", "-in", str(priv_path), "-pubout", "-out", str(pub_path)],
+                check=True,
+                capture_output=True,
+            )
+
+            old_env = {
+                k: os.environ.get(k)
+                for k in ("ALIPAY_SANDBOX_APP_ID", "ALIPAY_SANDBOX_PRIVATE_KEY_PATH", "ALIPAY_SANDBOX_PUBLIC_KEY_PATH")
+            }
+            try:
+                os.environ["ALIPAY_SANDBOX_APP_ID"] = "2026000000000001"
+                os.environ["ALIPAY_SANDBOX_PRIVATE_KEY_PATH"] = str(priv_path)
+                os.environ["ALIPAY_SANDBOX_PUBLIC_KEY_PATH"] = str(pub_path)
+                provider = AlipayVibePayProvider(environment=PaymentEnvironment.SANDBOX)
+                self.assertTrue(provider.is_configured())
+
+                node_obj = {
+                    "code": "10000",
+                    "msg": "Success",
+                    "out_trade_no": "WC_REFUND_TEST_001",
+                    "trade_no": "2026120622001400000000000001",
+                    "fund_change": "Y",
+                    "refund_fee": "1.99",
+                }
+                node_raw = json.dumps(node_obj, separators=(",", ":"))
+                good_sig = provider._sign_rsa2(node_raw)
+                good_body = f'{{"alipay_trade_refund_response":{node_raw},"sign":"{good_sig}"}}'
+                tampered_body = f'{{"alipay_trade_refund_response":{node_raw},"sign":"invalid_sig_xyz"}}'
+
+                class FakeResp:
+                    def __init__(self, text_val: str):
+                        self.text = text_val
+
+                    def raise_for_status(self):
+                        return None
+
+                    def json(self):
+                        return json.loads(self.text)
+
+                class FakeClient:
+                    def __init__(self, resp_text: str):
+                        self._resp_text = resp_text
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        return False
+
+                    def post(self, *args, **kwargs):
+                        return FakeResp(self._resp_text)
+
+                with patch("httpx.Client", return_value=FakeClient(good_body)):
+                    res_ok = provider.refund_order(
+                        out_trade_no="WC_REFUND_TEST_001",
+                        provider_trade_no="2026120622001400000000000001",
+                        refund_amount_fen=199,
+                        reason="test_refund",
+                    )
+                    self.assertTrue(res_ok["success"])
+
+                with patch("httpx.Client", return_value=FakeClient(tampered_body)):
+                    res_bad = provider.refund_order(
+                        out_trade_no="WC_REFUND_TEST_001",
+                        provider_trade_no="2026120622001400000000000001",
+                        refund_amount_fen=199,
+                        reason="test_refund",
+                    )
+                    self.assertFalse(res_bad["success"])
+                    self.assertIn("RSA2", res_bad["reason"])
+            finally:
+                for k, v in old_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
 
 
 if __name__ == "__main__":

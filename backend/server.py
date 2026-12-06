@@ -53,6 +53,25 @@ mimetypes.add_type("image/jpeg", ".jpg")
 mimetypes.add_type("image/svg+xml", ".svg")
 
 
+def _validate_deployment_secrets(payment_env: PaymentEnvironment) -> None:
+    """Reject missing or placeholder secrets when PUBLIC_BASE_URL or production payment is active."""
+    public_url = os.environ.get("PUBLIC_BASE_URL", "").strip()
+    is_public_or_prod = bool(public_url) or payment_env == PaymentEnvironment.PRODUCTION
+    if not is_public_or_prod:
+        return
+    app_secret = os.environ.get("APP_SERVER_SECRET", "").strip()
+    if len(app_secret) < 16 or app_secret.startswith("replace-with-") or app_secret.startswith("dev-"):
+        raise RuntimeError(
+            "Public/Production deployment requires a strong random APP_SERVER_SECRET (>= 16 chars)."
+        )
+    if payment_env == PaymentEnvironment.MOCK:
+        mock_secret = os.environ.get("MOCK_PAYMENT_WEBHOOK_SECRET", "").strip()
+        if len(mock_secret) < 16 or mock_secret.startswith("replace-with-") or mock_secret.startswith("local-"):
+            raise RuntimeError(
+                "Public deployment with PAYMENT_ENV=mock requires a strong random MOCK_PAYMENT_WEBHOOK_SECRET (>= 16 chars)."
+            )
+
+
 class AppContext:
     def __init__(self, db_path: Optional[str | Path] = None, payment_env: Optional[str] = None):
         resolved_db = Path(
@@ -63,6 +82,7 @@ class AppContext:
         self.ai = AIModelManager(self.db)
         self.images = build_image_provider(self.db)
         self.payments = build_payment_system(self.db, payment_env_str=payment_env)
+        _validate_deployment_secrets(self.payments["environment"])
         self.game = GameStateMachine(self.db, self.ai)
         self.living = LivingCharacterService(self.db, self.ai, self.images)
 
@@ -74,6 +94,18 @@ def make_handler(ctx: AppContext):
         def log_message(self, format: str, *args: Any) -> None:
             if os.environ.get("QUIET_SERVER_LOGS") != "1":
                 sys.stderr.write(f"[Server] {self.address_string()} - {format % args}\n")
+
+        def _is_secure_request(self) -> bool:
+            cookie_secure_cfg = os.environ.get("COOKIE_SECURE", "auto").strip().lower()
+            if cookie_secure_cfg in ("1", "true", "yes", "on"):
+                return True
+            if cookie_secure_cfg in ("0", "false", "no", "off"):
+                return False
+            public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().lower()
+            if public_url.startswith("https://"):
+                return True
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            return xfp == "https"
 
         def _send_json(
             self,
@@ -90,12 +122,16 @@ def make_handler(ctx: AppContext):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
+            secure_attr = "; Secure" if self._is_secure_request() else ""
             if clear_cookie:
-                self.send_header("Set-Cookie", "wc_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+                self.send_header(
+                    "Set-Cookie",
+                    f"wc_session=; Path=/; HttpOnly; SameSite=Lax{secure_attr}; Max-Age=0",
+                )
             elif session_cookie:
                 self.send_header(
                     "Set-Cookie",
-                    f"wc_session={session_cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+                    f"wc_session={session_cookie}; Path=/; HttpOnly; SameSite=Lax{secure_attr}; Max-Age=2592000",
                 )
             self.end_headers()
             self.wfile.write(raw)
@@ -149,8 +185,14 @@ def make_handler(ctx: AppContext):
             return user
 
         def _origin_base(self) -> str:
-            host = self.headers.get("Host", "127.0.0.1:8765")
-            return f"http://{host}"
+            public_url = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+            if public_url:
+                return public_url
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            scheme = "https" if xfp == "https" else "http"
+            xfh = (self.headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
+            host = xfh or self.headers.get("Host", "127.0.0.1:8765")
+            return f"{scheme}://{host}"
 
         # === Routing ===
 
@@ -175,6 +217,7 @@ def make_handler(ctx: AppContext):
                         "payment_provider": ctx.payments["provider"].provider_name,
                         "payment_configured": ctx.payments["provider"].is_configured(),
                         "mock_endpoints_enabled": env == PaymentEnvironment.MOCK,
+                        "public_base_url_configured": bool(os.environ.get("PUBLIC_BASE_URL", "").strip()),
                         "ai": ctx.ai.get_status(),
                         "image_provider": ctx.images.get_status(),
                     },
