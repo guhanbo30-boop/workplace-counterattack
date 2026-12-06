@@ -121,17 +121,24 @@ def make_handler(ctx: AppContext):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "SAMEORIGIN")
-            secure_attr = "; Secure" if self._is_secure_request() else ""
+            if os.environ.get("ALLOW_IFRAME", "0").strip().lower() not in ("1", "true", "yes"):
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+            is_secure = self._is_secure_request()
+            samesite = os.environ.get("COOKIE_SAMESITE", "Lax").strip() or "Lax"
+            if samesite.lower() == "none" and is_secure:
+                samesite_val = "None"
+            else:
+                samesite_val = "Lax"
+            secure_attr = "; Secure" if is_secure else ""
             if clear_cookie:
                 self.send_header(
                     "Set-Cookie",
-                    f"wc_session=; Path=/; HttpOnly; SameSite=Lax{secure_attr}; Max-Age=0",
+                    f"wc_session=; Path=/; HttpOnly; SameSite={samesite_val}{secure_attr}; Max-Age=0",
                 )
             elif session_cookie:
                 self.send_header(
                     "Set-Cookie",
-                    f"wc_session={session_cookie}; Path=/; HttpOnly; SameSite=Lax{secure_attr}; Max-Age=2592000",
+                    f"wc_session={session_cookie}; Path=/; HttpOnly; SameSite={samesite_val}{secure_attr}; Max-Age=2592000",
                 )
             self.end_headers()
             self.wfile.write(raw)
