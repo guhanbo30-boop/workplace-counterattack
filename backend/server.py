@@ -194,13 +194,14 @@ def make_handler(ctx: AppContext):
                 return hdr
             cookie_hdr = self.headers.get("Cookie", "")
             if cookie_hdr:
-                c = SimpleCookie()
-                try:
-                    c.load(cookie_hdr)
-                    if "wc_session" in c:
-                        return c["wc_session"].value.strip()
-                except Exception:
-                    pass
+                # Parse manually rather than SimpleCookie.load(), which aborts if ANY
+                # sibling cookie on the parent domain contains brackets or non-RFC2109 chars.
+                for part in cookie_hdr.split(";"):
+                    name, sep, val = part.strip().partition("=")
+                    if sep and name.strip() == "wc_session":
+                        cleaned = val.strip().strip('"')
+                        if cleaned:
+                            return cleaned
             return ""
 
         def _require_user(self) -> Optional[Dict[str, Any]]:

@@ -1191,6 +1191,16 @@ class WorkplaceCounterattackTestSuite(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_29_cookie_parser_resilient_to_malformed_sibling_cookies(self):
+        """Verify wc_session still authenticates even if platform sibling cookies break SimpleCookie."""
+        st_s, u = self.client.request("POST", "/api/auth/session", {})
+        self.assertEqual(st_s, 201)
+        wc_cookie = self._extract_cookie()
+        dirty_cookie_header = f'platform[0]=bad; broken="unclosed; {wc_cookie}; other=1'
+        st_b, boot = self.client.request("GET", "/api/bootstrap", cookie=dirty_cookie_header)
+        self.assertEqual(st_b, 200)
+        self.assertEqual(boot["user"]["id"], u["user_id"])
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(WorkplaceCounterattackTestSuite)
