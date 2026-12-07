@@ -18,7 +18,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlparse
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    def load_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+        return False
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -72,12 +76,28 @@ def _validate_deployment_secrets(payment_env: PaymentEnvironment) -> None:
             )
 
 
+def _resolve_writable_db_path(explicit: Optional[str | Path]) -> Path:
+    if explicit:
+        return Path(explicit)
+    env_db = os.environ.get("DATABASE_PATH", "").strip()
+    if env_db:
+        return Path(env_db)
+    preferred = BASE_DIR / "data" / "workplace_counterattack.db"
+    try:
+        preferred.parent.mkdir(parents=True, exist_ok=True)
+        probe = preferred.parent / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return preferred
+    except OSError:
+        fallback = Path("/tmp/workplace_counterattack/workplace_counterattack.db")
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
 class AppContext:
     def __init__(self, db_path: Optional[str | Path] = None, payment_env: Optional[str] = None):
-        resolved_db = Path(
-            db_path
-            or os.environ.get("DATABASE_PATH", str(BASE_DIR / "data" / "workplace_counterattack.db"))
-        )
+        resolved_db = _resolve_writable_db_path(db_path)
         self.db = Database(resolved_db)
         self.ai = AIModelManager(self.db)
         self.images = build_image_provider(self.db)

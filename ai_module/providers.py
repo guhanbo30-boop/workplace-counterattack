@@ -22,11 +22,15 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from openai import OpenAI
-from pydantic import ValidationError
+from urllib.request import Request as UrlRequest, urlopen
+
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None  # type: ignore[assignment]
 
 from backend.database import Database, utc_now
-from .schemas import HighEQOption, HighEQSuggestionsOutput, TurnEvaluationOutput
+from .schemas import HighEQOption, HighEQSuggestionsOutput, TurnEvaluationOutput, ValidationError
 
 
 @dataclass(frozen=True)
@@ -197,31 +201,61 @@ class AIModelManager:
 
     def _call_live_json(self, user_id: str, system_prompt: str, messages: List[Dict[str, str]]) -> Tuple[Dict[str, Any], int]:
         assert self.active_preset is not None
-        client = OpenAI(
-            api_key=self.api_key,
-            base_url=os.environ.get("AI_BASE_URL", self.active_preset.base_url),
-            timeout=self.timeout_sec,
-        )
+        base_url = (os.environ.get("AI_BASE_URL") or self.active_preset.base_url).rstrip("/")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
         last_err: Optional[Exception] = None
         for attempt in range(self.max_retries + 1):
             t0 = time.monotonic()
             try:
-                resp = client.chat.completions.create(
-                    model=self.active_model,
-                    messages=full_messages,
-                    temperature=0.72,
-                    max_tokens=600,
-                    response_format={"type": "json_object"},
-                )
-                latency_ms = int((time.monotonic() - t0) * 1000)
-                content = (resp.choices[0].message.content or "").strip()
+                if OpenAI is not None:
+                    client = OpenAI(
+                        api_key=self.api_key,
+                        base_url=base_url,
+                        timeout=self.timeout_sec,
+                    )
+                    resp = client.chat.completions.create(
+                        model=self.active_model,
+                        messages=full_messages,
+                        temperature=0.72,
+                        max_tokens=600,
+                        response_format={"type": "json_object"},
+                    )
+                    latency_ms = int((time.monotonic() - t0) * 1000)
+                    content = (resp.choices[0].message.content or "").strip()
+                    usage = getattr(resp, "usage", None)
+                    pt = int(getattr(usage, "prompt_tokens", 0) or 0)
+                    ct = int(getattr(usage, "completion_tokens", 0) or 0)
+                else:
+                    payload = json.dumps(
+                        {
+                            "model": self.active_model,
+                            "messages": full_messages,
+                            "temperature": 0.72,
+                            "max_tokens": 600,
+                            "response_format": {"type": "json_object"},
+                        },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    req = UrlRequest(
+                        f"{base_url}/chat/completions",
+                        data=payload,
+                        headers={
+                            "Content-Type": "application/json",
+                            "Authorization": f"Bearer {self.api_key}",
+                        },
+                        method="POST",
+                    )
+                    with urlopen(req, timeout=self.timeout_sec) as r:
+                        body = json.loads(r.read().decode("utf-8"))
+                    latency_ms = int((time.monotonic() - t0) * 1000)
+                    content = str(body["choices"][0]["message"]["content"] or "").strip()
+                    usage_dict = body.get("usage") or {}
+                    pt = int(usage_dict.get("prompt_tokens", 0) or 0)
+                    ct = int(usage_dict.get("completion_tokens", 0) or 0)
+
                 # Strip markdown json fences if model adds them
                 content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S)
                 parsed = json.loads(content)
-                usage = getattr(resp, "usage", None)
-                pt = int(getattr(usage, "prompt_tokens", 0) or 0)
-                ct = int(getattr(usage, "completion_tokens", 0) or 0)
                 cost = (
                     pt / 1_000_000.0 * self.active_preset.input_cny_per_1m
                     + ct / 1_000_000.0 * self.active_preset.output_cny_per_1m

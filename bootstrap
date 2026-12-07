@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export HOST="${HOST:-0.0.0.0}"
+export PORT="${PORT:-9000}"
+export DATABASE_PATH="${DATABASE_PATH:-/tmp/workplace_counterattack/workplace_counterattack.db}"
+export PORTRAIT_STORAGE_DIR="${PORTRAIT_STORAGE_DIR:-/tmp/workplace_counterattack/generated_portraits}"
+export COOKIE_SECURE="${COOKIE_SECURE:-auto}"
+
+mkdir -p "$(dirname "$DATABASE_PATH")" "$PORTRAIT_STORAGE_DIR"
+
+exec python3 backend/server.py

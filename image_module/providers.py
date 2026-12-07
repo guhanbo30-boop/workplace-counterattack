@@ -16,14 +16,63 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
+from urllib.request import Request as UrlRequest, urlopen
+
+try:
+    import httpx
+except ImportError:
+    httpx = None  # type: ignore[assignment]
 
 from backend.database import Database, utc_now
 from .interfaces import EXPRESSION_PROMPTS_CN, ImageProvider, PortraitResult, SUPPORTED_EXPRESSIONS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-PORTRAIT_STORAGE_DIR = BASE_DIR / "data" / "generated_portraits"
-PORTRAIT_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _resolve_portrait_storage_dir() -> Path:
+    explicit = os.environ.get("PORTRAIT_STORAGE_DIR", "").strip()
+    candidates = []
+    if explicit:
+        candidates.append(Path(explicit))
+    env_db = os.environ.get("DATABASE_PATH", "").strip()
+    if env_db:
+        candidates.append(Path(env_db).parent / "generated_portraits")
+    candidates.append(BASE_DIR / "data" / "generated_portraits")
+    candidates.append(Path("/tmp/workplace_counterattack/generated_portraits"))
+    for cand in candidates:
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            return cand
+        except OSError:
+            continue
+    return Path("/tmp")
+
+
+PORTRAIT_STORAGE_DIR = _resolve_portrait_storage_dir()
+
+
+def _http_get_bytes(url: str, timeout: float = 45.0) -> bytes:
+    if httpx is not None:
+        with httpx.Client(timeout=timeout) as client:
+            r = client.get(url)
+            if r.status_code == 200:
+                return r.content
+            return b""
+    req = UrlRequest(url, method="GET")
+    with urlopen(req, timeout=timeout) as resp:
+        return resp.read() if getattr(resp, "status", 200) == 200 else b""
+
+
+def _http_post_json(url: str, headers: Dict[str, str], payload: Dict[str, Any], timeout: float = 60.0) -> Dict[str, Any]:
+    if httpx is not None:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = UrlRequest(url, data=raw, headers=headers, method="POST")
+    with urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 PRESET_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "boss_zhou": {
@@ -137,11 +186,10 @@ class DashScopeImageProvider(ImageProvider):
 
     def _download_and_save(self, img_url: str, dest: Path) -> bool:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with httpx.Client(timeout=45.0) as client:
-            r = client.get(img_url)
-            if r.status_code == 200 and len(r.content) > 4096:
-                dest.write_bytes(r.content)
-                return True
+        content = _http_get_bytes(img_url, timeout=45.0)
+        if len(content) > 4096:
+            dest.write_bytes(content)
+            return True
         return False
 
     def _log_image_cost(self, user_id: str, model: str, cost_cny: float, latency_ms: int) -> None:
@@ -179,10 +227,7 @@ class DashScopeImageProvider(ImageProvider):
             "parameters": {"size": "1024*1360", "watermark": False},
         }
         try:
-            with httpx.Client(timeout=60.0) as client:
-                resp = client.post(self.MULTIMODAL_GEN_URL, headers=headers, json=payload)
-                resp.raise_for_status()
-                body = resp.json()
+            body = _http_post_json(self.MULTIMODAL_GEN_URL, headers, payload, timeout=60.0)
             # Extract image URL from DashScope multimodal response structure
             choices = body.get("output", {}).get("choices", [])
             img_url = ""
@@ -280,10 +325,7 @@ class DashScopeImageProvider(ImageProvider):
             }
             try:
                 t0 = time.monotonic()
-                with httpx.Client(timeout=60.0) as client:
-                    resp = client.post(self.MULTIMODAL_GEN_URL, headers=headers, json=payload)
-                    resp.raise_for_status()
-                    body = resp.json()
+                body = _http_post_json(self.MULTIMODAL_GEN_URL, headers, payload, timeout=60.0)
                 img_url = ""
                 choices = body.get("output", {}).get("choices", [])
                 if choices:

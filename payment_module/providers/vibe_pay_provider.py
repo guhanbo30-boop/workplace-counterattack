@@ -22,8 +22,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest, urlopen
 
-import httpx
+try:
+    import httpx
+except ImportError:
+    httpx = None  # type: ignore[assignment]
 
 from ..interfaces import (
     CreateOrderResult,
@@ -333,6 +337,24 @@ class AlipayVibePayProvider(PaymentProvider):
                         return raw_text[obj_start : i + 1]
         return None
 
+    @staticmethod
+    def _post_form(url: str, params: Dict[str, Any], timeout: float = 15.0) -> tuple[str, Dict[str, Any]]:
+        if httpx is not None:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(url, data=params)
+                resp.raise_for_status()
+                return resp.text, resp.json()
+        encoded = urlencode(params).encode("utf-8")
+        req = UrlRequest(
+            url,
+            data=encoded,
+            headers={"Content-Type": "application/x-www-form-urlencoded; charset=utf-8"},
+            method="POST",
+        )
+        with urlopen(req, timeout=timeout) as resp:
+            raw_text = resp.read().decode("utf-8", errors="replace")
+            return raw_text, json.loads(raw_text)
+
     def query_order_status(self, out_trade_no: str) -> Optional[PaymentVerificationResult]:
         """
         Authenticated server-side order reconciliation (`alipay.trade.query`).
@@ -340,11 +362,7 @@ class AlipayVibePayProvider(PaymentProvider):
         """
         self._require_configured()
         params = self._base_params("alipay.trade.query", {"out_trade_no": out_trade_no})
-        with httpx.Client(timeout=15.0) as client:
-            resp = client.post(self.gateway_url, data=params)
-            resp.raise_for_status()
-            raw_text = resp.text
-            body = resp.json()
+        raw_text, body = self._post_form(self.gateway_url, params, timeout=15.0)
 
         node = body.get("alipay_trade_query_response")
         sign = str(body.get("sign", ""))
@@ -413,11 +431,7 @@ class AlipayVibePayProvider(PaymentProvider):
             biz["trade_no"] = provider_trade_no
         params = self._base_params("alipay.trade.refund", biz)
         try:
-            with httpx.Client(timeout=15.0) as client:
-                resp = client.post(self.gateway_url, data=params)
-                resp.raise_for_status()
-                raw_text = resp.text
-                body = resp.json()
+            raw_text, body = self._post_form(self.gateway_url, params, timeout=15.0)
             node = body.get("alipay_trade_refund_response")
             sign = str(body.get("sign", ""))
             if not isinstance(node, dict):

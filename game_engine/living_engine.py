@@ -12,9 +12,14 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from pydantic import BaseModel, Field
+try:
+    from pydantic import BaseModel, Field
+except ImportError:
+    BaseModel = None  # type: ignore[assignment, misc]
+    Field = None  # type: ignore[assignment]
 
 from ai_module import AIModelManager, AIQuotaExceededError
 from backend.database import Database, utc_now
@@ -244,23 +249,75 @@ RECOMMENDED_CHARACTERS: List[Dict[str, Any]] = [
 ]
 
 
-class LivingReplySchema(BaseModel):
-    reply: str = Field(..., min_length=4, max_length=460)
-    emotion: str = "neutral"
-    posture: str = "steady"
-    camera: str = "normal"
-    lighting: str = "neutral"
-    delivery_rhythm: str = "measured"
-    audio_mood: str = "neutral_talk"
-    sfx_cue: Optional[str] = None
-    trust_delta: int = Field(default=0, ge=-18, le=18)
-    cooperation_delta: int = Field(default=0, ge=-18, le=18)
-    tension_delta: int = Field(default=0, ge=-18, le=20)
-    familiarity_delta: int = Field(default=4, ge=0, le=12)
-    unresolved_issue: Optional[str] = None
-    resolved_issue: Optional[str] = None
-    memory_note: Optional[str] = None
-    reaction_caption: str = Field(default="", max_length=60)
+if BaseModel is not None:
+
+    class LivingReplySchema(BaseModel):
+        reply: str = Field(..., min_length=4, max_length=460)
+        emotion: str = "neutral"
+        posture: str = "steady"
+        camera: str = "normal"
+        lighting: str = "neutral"
+        delivery_rhythm: str = "measured"
+        audio_mood: str = "neutral_talk"
+        sfx_cue: Optional[str] = None
+        trust_delta: int = Field(default=0, ge=-18, le=18)
+        cooperation_delta: int = Field(default=0, ge=-18, le=18)
+        tension_delta: int = Field(default=0, ge=-18, le=20)
+        familiarity_delta: int = Field(default=4, ge=0, le=12)
+        unresolved_issue: Optional[str] = None
+        resolved_issue: Optional[str] = None
+        memory_note: Optional[str] = None
+        reaction_caption: str = Field(default="", max_length=60)
+
+else:
+
+    @dataclass
+    class LivingReplySchema:  # type: ignore[no-redef]
+        reply: str
+        emotion: str = "neutral"
+        posture: str = "steady"
+        camera: str = "normal"
+        lighting: str = "neutral"
+        delivery_rhythm: str = "measured"
+        audio_mood: str = "neutral_talk"
+        sfx_cue: Optional[str] = None
+        trust_delta: int = 0
+        cooperation_delta: int = 0
+        tension_delta: int = 0
+        familiarity_delta: int = 4
+        unresolved_issue: Optional[str] = None
+        resolved_issue: Optional[str] = None
+        memory_note: Optional[str] = None
+        reaction_caption: str = ""
+
+        @classmethod
+        def model_validate(cls, data: Dict[str, Any]) -> "LivingReplySchema":
+            if not isinstance(data, dict):
+                raise ValueError("Expected dict")
+            reply = str(data.get("reply", "")).strip()
+            if len(reply) < 4:
+                raise ValueError("reply too short")
+            return cls(
+                reply=reply[:460],
+                emotion=str(data.get("emotion", "neutral")),
+                posture=str(data.get("posture", "steady")),
+                camera=str(data.get("camera", "normal")),
+                lighting=str(data.get("lighting", "neutral")),
+                delivery_rhythm=str(data.get("delivery_rhythm", "measured")),
+                audio_mood=str(data.get("audio_mood", "neutral_talk")),
+                sfx_cue=str(data["sfx_cue"]) if data.get("sfx_cue") else None,
+                trust_delta=max(-18, min(18, int(data.get("trust_delta", 0)))),
+                cooperation_delta=max(-18, min(18, int(data.get("cooperation_delta", 0)))),
+                tension_delta=max(-18, min(20, int(data.get("tension_delta", 0)))),
+                familiarity_delta=max(0, min(12, int(data.get("familiarity_delta", 4)))),
+                unresolved_issue=str(data["unresolved_issue"]) if data.get("unresolved_issue") else None,
+                resolved_issue=str(data["resolved_issue"]) if data.get("resolved_issue") else None,
+                memory_note=str(data["memory_note"]) if data.get("memory_note") else None,
+                reaction_caption=str(data.get("reaction_caption", ""))[:60],
+            )
+
+        def model_dump(self) -> Dict[str, Any]:
+            return asdict(self)
 
 
 def clamp(v: float, lo: float, hi: float) -> float:
