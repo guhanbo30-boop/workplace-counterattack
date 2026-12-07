@@ -26,17 +26,13 @@ COPY game_engine /app/game_engine
 COPY image_module /app/image_module
 COPY payment_module /app/payment_module
 
-RUN mkdir -p /app/data/generated_portraits \
-    && useradd -m -u 10001 appuser \
-    && chown -R appuser:appuser /app \
-    && chmod -R 777 /app/data
-
-USER appuser
+RUN useradd -m -u 10001 appuser \
+    && command -v runuser
 
 EXPOSE 7860
-VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python3 -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"7860\")}/api/health', timeout=3)"
 
-CMD ["python3", "backend/server.py"]
+# Railway mounts the volume after the image is built. Initialize it before dropping privileges.
+CMD ["sh", "-ec", "install -d -o appuser -g appuser -m 0750 /app/data /app/data/generated_portraits; exec runuser -u appuser -- python3 backend/server.py"]
